@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LLC Master v63.6</title>
+    <title>LLC Master v63.7</title>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
@@ -824,7 +824,8 @@
               stats: { ppPct: 0, pkPct: 0, gpg: 0, gapg: 0, ppGoals: 0, ppOpp: 0, pkOpp: 0, pkGoalsAllowed: 0 },
               roster: [],
               headCoach: { name: '', careerRecord: { w: 0, l: 0, t: 0 }, seasonRecord: { w: 0, l: 0, t: 0 } },
-              assistantCoaches: []
+              assistantCoaches: [],
+              arena: ''  // v63.7: opponent's home arena (parsed from their Legacy Hockey "Home Arena:" line)
             };
           };
 
@@ -2456,7 +2457,10 @@
               if (nextGame && nextGame.opponent) nextGame.opponent = cleanOpponentName(nextGame.opponent);
               if (currentGame && currentGame.opponent) currentGame.opponent = cleanOpponentName(currentGame.opponent);
 
-              return { teamName, nickname, record, section, conference, headCoach, assistantCoaches, studentManager, stats, lastGame, nextGame, currentGame, homeArena };
+              // v63.7: return key renamed homeArena → arena so both myTeam and opponent paths store it
+              // on the same field name (myTeamSetup.arena and opponentData.arena respectively), and the
+              // getVenue helper reads one field name regardless of side.
+              return { teamName, nickname, record, section, conference, headCoach, assistantCoaches, studentManager, stats, lastGame, nextGame, currentGame, arena: homeArena };
             } catch (error) {
               console.error('Error parsing home page:', error);
               return { 
@@ -3134,9 +3138,10 @@
               if (importStep === 'myTeamHome') {
                 const parsed = parseHomePage(text);
                 setMyTeamData(prev => ({ ...prev, ...parsed }));
-                // If homeArena was found and myTeamSetup.arena is empty, update it
-                if (parsed.homeArena && !myTeamSetup.arena) {
-                  setMyTeamSetup(prev => ({ ...prev, arena: parsed.homeArena }));
+                // v63.7: If home arena was parsed from the "Home Arena: ..." line and myTeamSetup.arena
+                // is empty, store it. (Subscriber sites bake arena as "" so the first paste populates.)
+                if (parsed.arena && !myTeamSetup.arena) {
+                  setMyTeamSetup(prev => ({ ...prev, arena: parsed.arena }));
                 }
                 // Clear opponent data for new game
                 setOpponentData({
@@ -3145,7 +3150,8 @@
                   stats: { ppPct: 0, pkPct: 0, gpg: 0, gapg: 0, ppGoals: 0, ppOpp: 0, pkOpp: 0, pkGoalsAllowed: 0 },
                   roster: [],
                   headCoach: { name: '', careerRecord: { w: 0, l: 0, t: 0 }, seasonRecord: { w: 0, l: 0, t: 0 } },
-                  assistantCoaches: []
+                  assistantCoaches: [],
+                  arena: ''  // v63.7: reset arena when opponent switches
                 });
                 setOpponentLogo(null);
                 setOpponentColors({ primary: '#dc2626', secondary: '#991b1b' });
@@ -4093,6 +4099,27 @@
           const oppTeamIsGame1 = ((opponentData.record?.w || 0) + (opponentData.record?.l || 0) + (opponentData.record?.t || 0)) === 0;
           const myStat  = (fn) => myTeamIsGame1  ? '' : fn();
           const oppStat = (fn) => oppTeamIsGame1 ? '' : fn();
+
+          // v63.7: formal venue lookup for game cards. When we know which team was home AND we have
+          // that team's "Home Arena: ..." string stored (from a paste), prefer it over the heuristic
+          // .location field — which is a grab-bag of arena names, tournament titles, or the home
+          // team's name as a fallback. For neutral/tournament games (home arena unknown for the home
+          // side), the original .location string is returned so the chart still shows something useful.
+          //   game.isHome (currentGame, nextGame) or game.wasHome (lastGame) tells us which side was home.
+          //   side === 'my':   the card is on myTeam's side of the chart (its last/next/current game).
+          //   side === 'opp':  the card is on the opponent's side (their last/next game vs other teams).
+          const getVenue = (game, side) => {
+            if (!game) return null;
+            const home = (typeof game.isHome === 'boolean') ? game.isHome : game.wasHome;
+            if (side === 'my') {
+              if (home === true  && myTeamSetup.arena)  return myTeamSetup.arena;
+              if (home === false && opponentData.arena) return opponentData.arena;
+            } else { // 'opp'
+              if (home === true  && opponentData.arena) return opponentData.arena;
+              // home === false: opponent's opponent's arena — not stored anywhere, fall through
+            }
+            return game.location || null;
+          };
 
           // Main Render
           return (
@@ -5310,9 +5337,10 @@
                             {myTeamData.teamName} <span className="font-black" style={{ color: leftGameTextColor }}>{myTeamData.lastGame.ourScore} - {myTeamData.lastGame.oppScore}</span> {myTeamData.lastGame.opponent}
                           </div>
                           <div style={{ fontSize: 'clamp(8px, 0.9vw, 10px)', color: leftGameTextColor, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{myTeamData.lastGame.date}</div>
-                          {myTeamData.lastGame.location && (
-                            <div style={{ fontSize: 'clamp(7px, 0.8vw, 9px)', color: leftGameTextColor, fontStyle: 'italic', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{myTeamData.lastGame.location}</div>
-                          )}
+                          {/* v63.7: formal arena when home side is known, else parsed .location */}
+                          {(() => { const v = getVenue(myTeamData.lastGame, 'my'); return v && (
+                            <div style={{ fontSize: 'clamp(7px, 0.8vw, 9px)', color: leftGameTextColor, fontStyle: 'italic', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{v}</div>
+                          ); })()}
                         </>
                       ) : (
                         <div style={{ fontSize: 'clamp(10px, 1.1vw, 13px)', color: leftGameTextColor }}>N/A</div>
@@ -5328,11 +5356,12 @@
                           <div style={{ fontSize: 'clamp(8px, 0.9vw, 10px)', color: leftGameTextColor, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
                             {myTeamData.nextGame.date} @ {myTeamData.nextGame.time}
                           </div>
-                          {myTeamData.nextGame.location && (
+                          {/* v63.7: formal arena when home side is known, else parsed .location */}
+                          {(() => { const v = getVenue(myTeamData.nextGame, 'my'); return v && (
                             <div style={{ fontSize: 'clamp(7px, 0.8vw, 9px)', color: leftGameTextColor, fontStyle: 'italic', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-                              {myTeamData.nextGame.location}
+                              {v}
                             </div>
-                          )}
+                          ); })()}
                         </>
                       ) : (
                         <div style={{ fontSize: 'clamp(10px, 1.1vw, 13px)', color: leftGameTextColor }}>TBD</div>
@@ -5414,11 +5443,13 @@
                           {myTeamData.currentGame.date}{myTeamData.currentGame.time ? ` @ ${myTeamData.currentGame.time}` : ''}
                         </div>
                       )}
-                      {myTeamData.currentGame && myTeamData.currentGame.location && (
-                        <div style={{ fontSize: 'clamp(8px, 0.9vw, 10px)', color: '#000000', fontStyle: 'italic', wordWrap: 'break-word' }}>
-                          {myTeamData.currentGame.location}
+                      {/* v63.7: formal arena when home side is known; 2-line clamp prevents long venue
+                          strings from breaking the center column's layout. */}
+                      {(() => { const v = getVenue(myTeamData.currentGame, 'my'); return v && (
+                        <div style={{ fontSize: 'clamp(8px, 0.9vw, 10px)', color: '#000000', fontStyle: 'italic', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', wordWrap: 'break-word' }}>
+                          {v}
                         </div>
-                      )}
+                      ); })()}
                     </div>
                   </div>
 
@@ -5481,9 +5512,10 @@
                             {opponentData.teamName} <span className="font-black" style={{ color: rightGameTextColor }}>{opponentData.lastGame.ourScore} - {opponentData.lastGame.oppScore}</span> {opponentData.lastGame.opponent}
                           </div>
                           <div style={{ fontSize: 'clamp(8px, 0.9vw, 10px)', color: rightGameTextColor, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{opponentData.lastGame.date}</div>
-                          {opponentData.lastGame.location && (
-                            <div style={{ fontSize: 'clamp(7px, 0.8vw, 9px)', color: rightGameTextColor, fontStyle: 'italic', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{opponentData.lastGame.location}</div>
-                          )}
+                          {/* v63.7: formal opponent arena when they were home in that game, else parsed .location */}
+                          {(() => { const v = getVenue(opponentData.lastGame, 'opp'); return v && (
+                            <div style={{ fontSize: 'clamp(7px, 0.8vw, 9px)', color: rightGameTextColor, fontStyle: 'italic', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{v}</div>
+                          ); })()}
                         </>
                       ) : (
                         <div style={{ fontSize: 'clamp(10px, 1.1vw, 13px)', color: rightGameTextColor }}>N/A</div>
@@ -5499,11 +5531,12 @@
                           <div style={{ fontSize: 'clamp(8px, 0.9vw, 10px)', color: rightGameTextColor, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
                             {opponentData.nextGame.date} @ {opponentData.nextGame.time}
                           </div>
-                          {opponentData.nextGame.location && (
+                          {/* v63.7: formal opponent arena when they're home in that game, else parsed .location */}
+                          {(() => { const v = getVenue(opponentData.nextGame, 'opp'); return v && (
                             <div style={{ fontSize: 'clamp(7px, 0.8vw, 9px)', color: rightGameTextColor, fontStyle: 'italic', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-                              {opponentData.nextGame.location}
+                              {v}
                             </div>
-                          )}
+                          ); })()}
                         </>
                       ) : (
                         <div style={{ fontSize: 'clamp(10px, 1.1vw, 13px)', color: rightGameTextColor }}>TBD</div>
