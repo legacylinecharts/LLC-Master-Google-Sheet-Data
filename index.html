@@ -3,12 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LLC Master v63.9</title>
+    <title>LLC Master v64.0</title>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.14.305/pdf.min.js"></script>
+    <!-- v64.0: html2pdf.js for the Save PDF button. Pinned to 0.10.1 (matches other CDN version-pin pattern). -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <style>
       @font-face {
         font-family: 'JerseyM54';
@@ -450,9 +452,13 @@
           return rows;
         };
 
-        // Convert sheet rows (School, Mascot, Primary Color, Secondary Color, Logo URL) into the
-        // same shape as the baked-in MSHSL_TEAMS object: { 'name nickname': { name, nickname, logo, primaryColor, secondaryColor } }.
+        // Convert sheet rows (School, Mascot, Primary Color, Secondary Color, Logo URL, Arena) into the
+        // same shape as the baked-in MSHSL_TEAMS object: { 'name nickname': { name, nickname, logo, primaryColor, secondaryColor, arena } }.
         // Skips the header row and any blank rows. Trims every cell. Returns {} on obviously broken input.
+        //
+        // v64.0: column F ('Arena') added. Used as a fallback tier in getAutoVenue when the home team
+        // of a card can't be found via a paste. Empty cells are stored as '' and treated as "not known"
+        // by the venue resolver. Format expected: "Arena Name, City" to match myTeamSetup.arena convention.
         const csvToTeamsDb = (csvText) => {
           const rows = parseCsv(csvText);
           if (rows.length < 2) return {};
@@ -465,8 +471,9 @@
             const primary = (row[2] || '').trim() || '#000000';
             const secondary = (row[3] || '').trim() || '#000000';
             const logo = (row[4] || '').trim();
+            const arena = (row[5] || '').trim();  // v64.0: column F
             const key = `${school} ${mascot}`.trim().toLowerCase();
-            result[key] = { name: school, nickname: mascot, logo, primaryColor: primary, secondaryColor: secondary };
+            result[key] = { name: school, nickname: mascot, logo, primaryColor: primary, secondaryColor: secondary, arena };
           }
           return result;
         };
@@ -651,6 +658,31 @@
         // Get sorted list of teams for dropdown
         const getTeamList = () => {
           return Object.values(MSHSL_TEAMS).sort((a, b) => a.name.localeCompare(b.name));
+        };
+
+        // v64.0: module-scope VenueField. Previously defined inside HockeyLinesChart, which gave it
+        // a NEW component identity on every parent re-render — React responded by destroying and
+        // rebuilding the <input>, which blew away focus on every keystroke (the "re-click per letter
+        // + spacebar scrolls page" bug). Hoisted here so React sees it as the same component and
+        // just updates the input's value in place. State hooks pass through as props.
+        const VenueField = ({ overrideKey, autoFill, style, venueOverrides, setVenueOverrides }) => {
+          const override = venueOverrides[overrideKey] || '';
+          const printed  = override || autoFill || '';
+          const baseStyle = { fontStyle: 'italic', padding: 0, outline: 'none', ...style };
+          return (
+            <>
+              <input
+                type="text"
+                className="no-print w-full border-0 bg-transparent text-center placeholder-print-hide"
+                style={baseStyle}
+                value={override}
+                placeholder={autoFill || 'Enter venue'}
+                onChange={(e) => setVenueOverrides(prev => ({ ...prev, [overrideKey]: e.target.value }))}
+                title={override ? 'Coach override — clear the field to show the auto-filled arena again.' : 'Click and type to override the auto-filled arena.'}
+              />
+              {printed && <div className="print-only" style={baseStyle}>{printed}</div>}
+            </>
+          );
         };
         // ============================================================
 
@@ -1017,6 +1049,8 @@
           const [showShareModal, setShowShareModal] = useState(false);
           const [shareImageData, setShareImageData] = useState(null);
           const [shareGenerating, setShareGenerating] = useState(false);
+          // v64.0: Save PDF generating state — prevents double-clicks + shows "Generating..." label
+          const [savePdfGenerating, setSavePdfGenerating] = useState(false);
           // v61: inline Share Social banner — replaces jarring alert() calls that fired after window.open
           const [shareBanner, setShareBanner] = useState(null); // { kind: 'ok'|'warn', text: string } | null
           // v61.3: capability flag for the mobile Web Share API path. Only true on devices whose browser
@@ -1532,6 +1566,32 @@
                 if (typeof d.myArena === 'string') {
                   setMyTeamSetup(prev => ({ ...prev, arena: d.myArena }));
                 }
+                // v64.0: hydrate statToggles — admin or coach changes on one device propagate on reload.
+                if (d.statToggles && typeof d.statToggles === 'object') {
+                  if (typeof d.statToggles.showPlusMinus    === 'boolean') setShowPlusMinus(d.statToggles.showPlusMinus);
+                  if (typeof d.statToggles.showFaceoffs     === 'boolean') setShowFaceoffs(d.statToggles.showFaceoffs);
+                  if (typeof d.statToggles.showBlockedShots === 'boolean') setShowBlockedShots(d.statToggles.showBlockedShots);
+                  if (typeof d.statToggles.showPIM          === 'boolean') setShowPIM(d.statToggles.showPIM);
+                }
+                // v64.0: hydrate page 2 diagrams — 4 image slots + meta. Each slot is hydrated only if
+                // the sheet returned a value for it (undefined means that cell was empty).
+                {
+                  const diagramPatch = {};
+                  if ('page2Diagram1' in d) diagramPatch.image1 = d.page2Diagram1 || null;
+                  if ('page2Diagram2' in d) diagramPatch.image2 = d.page2Diagram2 || null;
+                  if ('page2Diagram3' in d) diagramPatch.image3 = d.page2Diagram3 || null;
+                  if ('page2Diagram4' in d) diagramPatch.image4 = d.page2Diagram4 || null;
+                  if (d.page2DiagramMeta && typeof d.page2DiagramMeta === 'object') {
+                    if (typeof d.page2DiagramMeta.layout === 'string') diagramPatch.layout = d.page2DiagramMeta.layout;
+                    if (typeof d.page2DiagramMeta.notes1 === 'string') diagramPatch.notes1 = d.page2DiagramMeta.notes1;
+                    if (typeof d.page2DiagramMeta.notes2 === 'string') diagramPatch.notes2 = d.page2DiagramMeta.notes2;
+                    if (typeof d.page2DiagramMeta.notes3 === 'string') diagramPatch.notes3 = d.page2DiagramMeta.notes3;
+                    if (typeof d.page2DiagramMeta.notes4 === 'string') diagramPatch.notes4 = d.page2DiagramMeta.notes4;
+                  }
+                  if (Object.keys(diagramPatch).length > 0) {
+                    setDiagramImages(prev => ({ ...prev, ...diagramPatch }));
+                  }
+                }
                 console.log(`🔽 Live hydration applied for "${liveSlug}" — sections:`, Object.keys(d).filter(k => !k.startsWith('_')));
               } catch (e) {
                 console.warn('⚠️ Live hydration failed — using localStorage mirror:', e && e.message);
@@ -1624,6 +1684,47 @@
               scheduleSync('myArena', myTeamSetup.arena);
             }
           }, [myTeamSetup?.arena, scheduleSync]);
+
+          // (11) v64.0: statToggles — stat display preferences (+/-, faceoffs, blocked shots, PIM).
+          // Synced so admin changes made on one device propagate to the coach's primary browser on next
+          // load. Last-write-wins — coach's own browser can still toggle locally and overwrite.
+          useEffect(() => {
+            scheduleSync('statToggles', {
+              showPlusMinus:    !!showPlusMinus,
+              showFaceoffs:     !!showFaceoffs,
+              showBlockedShots: !!showBlockedShots,
+              showPIM:          !!showPIM
+            });
+          }, [showPlusMinus, showFaceoffs, showBlockedShots, showPIM, scheduleSync]);
+
+          // (12-15) v64.0: page 2 diagram images — one section per slot. Sharding by slot gives each
+          // image its own 45 KB budget, so an oversize diagram in one slot doesn't block the others.
+          // Each sync only fires when that slot's image actually changes.
+          useEffect(() => {
+            scheduleSync('page2Diagram1', diagramImages.image1 || null);
+          }, [diagramImages.image1, scheduleSync]);
+          useEffect(() => {
+            scheduleSync('page2Diagram2', diagramImages.image2 || null);
+          }, [diagramImages.image2, scheduleSync]);
+          useEffect(() => {
+            scheduleSync('page2Diagram3', diagramImages.image3 || null);
+          }, [diagramImages.image3, scheduleSync]);
+          useEffect(() => {
+            scheduleSync('page2Diagram4', diagramImages.image4 || null);
+          }, [diagramImages.image4, scheduleSync]);
+
+          // (16) v64.0: page 2 diagram meta — notes and the chosen layout. Small text payload; fits
+          // easily in one cell. Carries notes1..4 plus layout so a coach switching devices gets both
+          // their annotations AND their preferred grid arrangement back.
+          useEffect(() => {
+            scheduleSync('page2DiagramMeta', {
+              layout: diagramImages.layout || '3uneven',
+              notes1: diagramImages.notes1 || '',
+              notes2: diagramImages.notes2 || '',
+              notes3: diagramImages.notes3 || '',
+              notes4: diagramImages.notes4 || ''
+            });
+          }, [diagramImages.layout, diagramImages.notes1, diagramImages.notes2, diagramImages.notes3, diagramImages.notes4, scheduleSync]);
 
           // Compress image before storing in localStorage
           const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.7, fillWhiteBackground = false) => {
@@ -4208,7 +4309,7 @@
           const myStat  = (fn) => myTeamIsGame1  ? '' : fn();
           const oppStat = (fn) => oppTeamIsGame1 ? '' : fn();
 
-          // v63.8: auto-fill venue resolver. Returns the best known home arena for a game card.
+          // v64.0: auto-fill venue resolver. Returns the best known home arena for a game card.
           //
           //   game.isHome (currentGame, nextGame) or game.wasHome (lastGame) tells us which side was home.
           //   side === 'my':   the card is on myTeam's side of the chart (its last/next/current game).
@@ -4216,9 +4317,13 @@
           //
           // v63.8 FIX vs v63.7: on my-side AWAY cards, only use opponentData.arena when THAT CARD'S
           // opponent is the currently-scouted opponent — otherwise last/next away games against other
-          // teams would wrongly show tonight's opponent's arena. For non-matching away games there's no
-          // stored arena, so we fall through to .location (Legacy Hockey's heuristic line — tournament
-          // name, neutral site, etc.). The coach can override any card with VenueField.
+          // teams would wrongly show tonight's opponent's arena.
+          //
+          // v64.0 NEW: added tier 4 (MSHSL_TEAMS DB arena from column F). This covers the gap when a
+          // card's home team isn't the currently-scouted opponent AND we don't have a paste for them —
+          // the DB entry (synced hourly from the published Google Sheet) now carries an arena string.
+          // Fallback order: coach override > tier 2 (paste source) > tier 3 (paste source) > tier 4
+          // (DB) > tier 5 (Legacy Hockey's parsed .location) > null.
           //
           // Return value is used BOTH as the input placeholder (screen) and as the print-only display
           // text when the override is blank — so if this is null, the card prints nothing.
@@ -4242,34 +4347,27 @@
               }
             } else { // 'opp'
               if (home === true && opponentData.arena) return opponentData.arena;
-              // home === false: opponent's opponent's arena — not stored anywhere, fall through
+              // home === false: opponent's opponent's arena — fall through to DB lookup
             }
-            // Fallback to Legacy Hockey's parsed .location (tournament name, neutral site, or blank)
-            return game.location || null;
-          };
 
-          // v63.8: inline-editable venue field for a game card. Override wins if set; else the auto-fill
-          // arena shows as placeholder (visible on screen, hidden on print via .placeholder-print-hide).
-          // On print, if either override OR auto-fill is set, a .print-only div renders the text.
-          // The input is .no-print so the PDF cleanly shows the resolved text with no form chrome.
-          const VenueField = ({ overrideKey, autoFill, style }) => {
-            const override = venueOverrides[overrideKey] || '';
-            const printed  = override || autoFill || '';
-            const baseStyle = { fontStyle: 'italic', padding: 0, outline: 'none', ...style };
-            return (
-              <>
-                <input
-                  type="text"
-                  className="no-print w-full border-0 bg-transparent text-center placeholder-print-hide"
-                  style={baseStyle}
-                  value={override}
-                  placeholder={autoFill || 'Enter venue'}
-                  onChange={(e) => setVenueOverrides(prev => ({ ...prev, [overrideKey]: e.target.value }))}
-                  title={override ? 'Coach override — clear the field to show the auto-filled arena again.' : 'Click and type to override the auto-filled arena.'}
-                />
-                {printed && <div className="print-only" style={baseStyle}>{printed}</div>}
-              </>
-            );
+            // v64.0 tier 4: MSHSL_TEAMS DB arena lookup by the card's home team.
+            // For my-side cards, home team = my team (home === true) OR opponent (home === false).
+            // For opp-side cards, home team = opponent (home === true) OR their opponent (home === false).
+            let homeTeamName = null;
+            if (side === 'my') {
+              if (home === true)  homeTeamName = myTeamSetup.teamName;
+              if (home === false) homeTeamName = game.opponent;
+            } else { // 'opp'
+              if (home === true)  homeTeamName = opponentData.teamName;
+              if (home === false) homeTeamName = game.opponent;
+            }
+            if (homeTeamName) {
+              const dbEntry = lookupTeam(homeTeamName);
+              if (dbEntry && dbEntry.arena) return dbEntry.arena;
+            }
+
+            // Final fallback: Legacy Hockey's parsed .location (tournament name, neutral site, or blank)
+            return game.location || null;
           };
 
           // Main Render
@@ -5394,31 +5492,104 @@
                         </>
                       )}
                     </div>
-                    <button onClick={() => {
-                      const originalTitle = document.title;
-                      try {
-                        const myTeam = myTeamSetup.teamName || 'My Team';
-                        const opp = opponentData.teamName && opponentData.nickname
-                          ? `${opponentData.teamName} ${opponentData.nickname}`
-                          : opponentData.teamName || 'Opponent';
-                        const gameNum = myTeamData.record.w + myTeamData.record.l + myTeamData.record.t + 1;
-                        const today = new Date();
-                        const mm = String(today.getMonth() + 1).padStart(2, '0');
-                        const dd = String(today.getDate()).padStart(2, '0');
-                        const yyyy = today.getFullYear();
-                        document.title = `LLC ${myTeam} vs ${opp} Game ${gameNum} ${mm}-${dd}-${yyyy}`;
-                      } catch(e) {
-                        console.error('Error setting print title:', e);
-                      }
-                      window.print();
-                      setTimeout(() => { document.title = originalTitle; }, 1000);
-                    }} className="bg-green-600 text-white px-3 py-1 rounded hover:bg-green-700 flex items-center gap-1 font-semibold" style={{ lineHeight: '1.1' }}>
-                      <Printer size={16} />
-                      <div className="flex flex-col items-start" style={{ fontSize: '10px' }}>
-                        <span>PDF</span>
-                        <span>Print</span>
-                      </div>
-                    </button>
+                    {/* v64.0: Print PDF + help tooltip + Save PDF. Three buttons share the same filename
+                        logic. Print PDF opens the browser's print dialog; the ⓘ icon tells coaches how
+                        to get a PDF out of it. Save PDF uses html2pdf to download directly — one click,
+                        no dialog. */}
+                    {(() => {
+                      // Shared filename builder used by both Print PDF and Save PDF
+                      const buildFilename = () => {
+                        try {
+                          const myTeam = myTeamSetup.teamName || 'My Team';
+                          const opp = opponentData.teamName && opponentData.nickname
+                            ? `${opponentData.teamName} ${opponentData.nickname}`
+                            : opponentData.teamName || 'Opponent';
+                          const gameNum = myTeamData.record.w + myTeamData.record.l + myTeamData.record.t + 1;
+                          const today = new Date();
+                          const mm = String(today.getMonth() + 1).padStart(2, '0');
+                          const dd = String(today.getDate()).padStart(2, '0');
+                          const yyyy = today.getFullYear();
+                          return `LLC ${myTeam} vs ${opp} Game ${gameNum} ${mm}-${dd}-${yyyy}`;
+                        } catch (e) {
+                          return 'LLC Chart';
+                        }
+                      };
+                      return (
+                        <>
+                          <button onClick={() => {
+                            const originalTitle = document.title;
+                            try { document.title = buildFilename(); } catch(e) { console.error('Error setting print title:', e); }
+                            window.print();
+                            setTimeout(() => { document.title = originalTitle; }, 1000);
+                          }} className="bg-green-600 text-white px-3 py-1 rounded hover:bg-green-700 flex items-center gap-1 font-semibold" style={{ lineHeight: '1.1' }}
+                             title="Opens your browser's print dialog. To save instead of print, set Destination → 'Save as PDF' and click Save.">
+                            <Printer size={16} />
+                            <div className="flex flex-col items-start" style={{ fontSize: '10px' }}>
+                              <span>PDF</span>
+                              <span>Print</span>
+                            </div>
+                          </button>
+                          {/* v64.0: Small ⓘ help icon between the two PDF buttons. Hover for the save-as-pdf hint. */}
+                          <span
+                            className="inline-flex items-center justify-center text-white font-bold cursor-help select-none"
+                            style={{
+                              fontSize: '11px',
+                              background: '#374151',
+                              width: '18px',
+                              height: '18px',
+                              borderRadius: '50%',
+                              lineHeight: 1
+                            }}
+                            title="Print PDF opens your browser's print dialog — set Destination to 'Save as PDF' to save the file instead of printing. Or use Save PDF (to the right) to download directly."
+                          >i</span>
+                          <button
+                            disabled={savePdfGenerating}
+                            onClick={async () => {
+                              if (savePdfGenerating) return;
+                              setSavePdfGenerating(true);
+                              try {
+                                if (typeof window.html2pdf !== 'function') {
+                                  alert('Save PDF unavailable — the PDF library failed to load. Use Print PDF instead.');
+                                  return;
+                                }
+                                // Capture both printable pages together in one PDF.
+                                // The print-container wraps .print-page-1 and .print-page-2; if that
+                                // class isn't present, fall back to the body.
+                                const el = document.querySelector('.print-container') ||
+                                           document.querySelector('.print-page-1')?.parentElement ||
+                                           document.body;
+                                const filename = buildFilename() + '.pdf';
+                                await window.html2pdf()
+                                  .set({
+                                    margin: 0.1,
+                                    filename,
+                                    image: { type: 'jpeg', quality: 0.95 },
+                                    html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+                                    jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' },
+                                    pagebreak: { mode: ['css', 'legacy'], before: '.page-break' }
+                                  })
+                                  .from(el)
+                                  .save();
+                              } catch (err) {
+                                console.error('Save PDF failed:', err);
+                                alert('Save PDF failed — check the console for details. Use Print PDF as a fallback.');
+                              } finally {
+                                setSavePdfGenerating(false);
+                              }
+                            }}
+                            className={`${savePdfGenerating ? 'bg-emerald-400 cursor-wait' : 'bg-emerald-600 hover:bg-emerald-700'} text-white px-3 py-1 rounded flex items-center gap-1 font-semibold`}
+                            style={{ lineHeight: '1.1' }}
+                            title="Downloads the chart as a PDF file directly — no print dialog."
+                          >
+                            <Printer size={16} />
+                            <div className="flex flex-col items-start" style={{ fontSize: '10px' }}>
+                              <span>{savePdfGenerating ? 'Making' : 'PDF'}</span>
+                              <span>{savePdfGenerating ? 'PDF…' : 'Save'}</span>
+                            </div>
+                          </button>
+                        </>
+                      );
+                    })()}
                     <button onClick={() => { setShareImageData(null); setShareBanner(null); setShowShareModal(true); }} className="bg-sky-500 text-white px-3 py-1 rounded hover:bg-sky-600 flex items-center gap-1 font-semibold" style={{ lineHeight: '1.1' }}>
                       <Share size={16} />
                       <div className="flex flex-col items-start" style={{ fontSize: '10px' }}>
@@ -5493,6 +5664,8 @@
                             overrideKey="myLast"
                             autoFill={getAutoVenue(myTeamData.lastGame, 'my')}
                             style={{ fontSize: 'clamp(7px, 0.8vw, 9px)', color: leftGameTextColor }}
+                            venueOverrides={venueOverrides}
+                            setVenueOverrides={setVenueOverrides}
                           />
                         </>
                       ) : (
@@ -5514,6 +5687,8 @@
                             overrideKey="myNext"
                             autoFill={getAutoVenue(myTeamData.nextGame, 'my')}
                             style={{ fontSize: 'clamp(7px, 0.8vw, 9px)', color: leftGameTextColor }}
+                            venueOverrides={venueOverrides}
+                            setVenueOverrides={setVenueOverrides}
                           />
                         </>
                       ) : (
@@ -5602,6 +5777,8 @@
                         overrideKey="myCurrent"
                         autoFill={getAutoVenue(myTeamData.currentGame, 'my')}
                         style={{ fontSize: 'clamp(8px, 0.9vw, 10px)', color: '#000000' }}
+                        venueOverrides={venueOverrides}
+                        setVenueOverrides={setVenueOverrides}
                       />
                     </div>
                   </div>
@@ -5670,6 +5847,8 @@
                             overrideKey="oppLast"
                             autoFill={getAutoVenue(opponentData.lastGame, 'opp')}
                             style={{ fontSize: 'clamp(7px, 0.8vw, 9px)', color: rightGameTextColor }}
+                            venueOverrides={venueOverrides}
+                            setVenueOverrides={setVenueOverrides}
                           />
                         </>
                       ) : (
@@ -5691,6 +5870,8 @@
                             overrideKey="oppNext"
                             autoFill={getAutoVenue(opponentData.nextGame, 'opp')}
                             style={{ fontSize: 'clamp(7px, 0.8vw, 9px)', color: rightGameTextColor }}
+                            venueOverrides={venueOverrides}
+                            setVenueOverrides={setVenueOverrides}
                           />
                         </>
                       ) : (
