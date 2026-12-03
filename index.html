@@ -3079,6 +3079,16 @@
                   sectionFieldOffset = (headerFields[2] === 'Pos' && headerFields[3] === 'Grade') ? 2 : 0;
                   continue;
                 }
+                // v64.2 (patch): split-piece header detector. Legacy Hockey sometimes emits each
+                // header column on its own line (which is why the single-token skip filter below
+                // exists — the row-start tab check above won't fire on that layout). A standalone
+                // "Pos" / "Grade" / "PosGrade" / "Pos Grade" line only appears in 25-26+ format
+                // (the older format has neither column), so treat any of them as proof the
+                // section uses the Pos/Grade layout.
+                if ((inSkaterSection || inGoalieSection) &&
+                    (line === 'Pos' || line === 'Grade' || line === 'PosGrade' || line === 'Pos Grade')) {
+                  sectionFieldOffset = 2;
+                }
                 if (line === '#' || line === 'Name' || line === 'GP' ||
                     line.includes('AVG PTS') || line === 'Pos' || line === 'Grade' ||
                     line === 'PosGrade') continue;
@@ -3100,7 +3110,14 @@
                 // and Grade read from their fixed indices when the section has those columns —
                 // a blank cell on this player's row no longer breaks anything, since detection
                 // isn't per-row anymore.
-                const fieldOffset = sectionFieldOffset;
+                let fieldOffset = sectionFieldOffset;
+                // v64.2 (patch): per-row safety net. If neither header detector fired for this
+                // section (unusual paste format), fall back to v64.1's per-row position-code
+                // test. This only runs when both header paths miss, and keeps worst-case behavior
+                // on an unanticipated layout no worse than v64.1 — degraded, not catastrophic.
+                if (fieldOffset === 0 && fields[2] && /^(F|D|G|D\|F|F\|D|F\|G|G\|F)$/i.test(fields[2])) {
+                  fieldOffset = 2;
+                }
                 const statsPos   = fieldOffset === 2 ? (fields[2] || '').toUpperCase() : null;
                 const statsGrade = fieldOffset === 2 ? (fields[3] || '') : null;
 
@@ -3843,6 +3860,13 @@
                     sectionFieldOffset = (headerFields[2] === 'Pos' && headerFields[3] === 'Grade') ? 2 : 0;
                     continue;
                   }
+                  // v64.2 (patch): split-piece header detector. See parsePlayerStats for the
+                  // reasoning. A standalone "Pos" / "Grade" / "PosGrade" / "Pos Grade" line only
+                  // appears in 25-26+ format, so any of them signals the Pos/Grade layout.
+                  if ((inSkaterSection || inGoalieSection) &&
+                      (line === 'Pos' || line === 'Grade' || line === 'PosGrade' || line === 'Pos Grade')) {
+                    sectionFieldOffset = 2;
+                  }
 
                   if (line === '#' || line === 'Name' || line === 'GP' || line.includes('AVG PTS')) continue;
                   
@@ -3871,7 +3895,12 @@
                   if (inSkaterSection && fields.length >= 6) {
                     // v64.2: fieldOffset comes from the header row (see sectionFieldOffset above),
                     // not from this row's fields[2]. Blank Pos/Grade cells can't shift columns.
-                    const fo = sectionFieldOffset;
+                    // (Patch) If no header was detected in this section, fall back to v64.1's
+                    // per-row position-code check so an unexpected paste layout degrades gracefully.
+                    let fo = sectionFieldOffset;
+                    if (fo === 0 && fields[2] && /^(F|D|G|D\|F|F\|D|F\|G|G\|F)$/i.test(fields[2])) {
+                      fo = 2;
+                    }
                     const seasonGP = parseInt(fields[2 + fo]) || 0;
                     const seasonG = parseInt(fields[3 + fo]) || 0;
                     const seasonA = parseInt(fields[4 + fo]) || 0;
@@ -3907,7 +3936,11 @@
                     console.log(`✓ Added skater career for ${cleanName} (${key}):`, careerData[key].data);
                   } else if (inGoalieSection && fields.length >= 10) {
                     // v64.2: fieldOffset comes from the header row (see sectionFieldOffset above).
-                    const fog = sectionFieldOffset;
+                    // (Patch) Per-row safety net, same as the skater branch.
+                    let fog = sectionFieldOffset;
+                    if (fog === 0 && fields[2] && /^(F|D|G|D\|F|F\|D|F\|G|G\|F)$/i.test(fields[2])) {
+                      fog = 2;
+                    }
                     const seasonGP = parseInt(fields[2 + fog]) || 0;
                     const seasonMin = fields[3 + fog] || '0:00';
                     const seasonW = parseInt(fields[4 + fog]) || 0;
