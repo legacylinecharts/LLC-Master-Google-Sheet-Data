@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LLC Master v64.3</title>
+    <title>LLC Master v64.4</title>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
@@ -6652,15 +6652,19 @@
                     const isMinStat = (value, minValue) => value > 0 && value === minValue;
 
                     // Goalie leader stats
-                    const gMin = goalies.length ? Math.max(...goalies.map(p => {
-                      const m = (p.goalieStats?.min || '0:00').split(':');
-                      return parseInt(m[0]) * 60 + parseInt(m[1] || 0);
-                    })) : 0;
-                    const gW   = goalies.length ? Math.max(...goalies.map(p => p.goalieStats?.w || 0)) : 0;
-                    const gGAA = goalies.length ? Math.min(...goalies.filter(p => (p.goalieStats?.gp || 0) > 0).map(p => parseFloat(p.goalieStats?.gaa ?? 99))) : 99;
-                    const gSVP = goalies.length ? Math.max(...goalies.map(p => parseFloat(p.goalieStats?.svp || '0') || 0)) : 0;
-                    const gSO  = goalies.length ? Math.max(...goalies.map(p => p.goalieStats?.so || 0)) : 0;
+                    // v64.4: leader calcs consider only goalies with MIN > 0. A goalie who hasn't
+                    // played has GAA 0.00 and SV% .000 by default, and those placeholders would
+                    // otherwise "win" the lowest-GAA highlight even though the goalie never faced
+                    // a shot. Previously only gGAA had a `gp > 0` filter (and that wasn't enough
+                    // because benched backups can carry gp > 0 with 0 minutes). Filtering on MIN
+                    // is the clean rule: no ice time, no eligibility for a stat leader badge.
                     const goalieMinToSecs = (p) => { const m = (p.goalieStats?.min || '0:00').split(':'); return parseInt(m[0]) * 60 + parseInt(m[1] || 0); };
+                    const playedGoalies = goalies.filter(p => goalieMinToSecs(p) > 0);
+                    const gMin = playedGoalies.length ? Math.max(...playedGoalies.map(goalieMinToSecs)) : 0;
+                    const gW   = playedGoalies.length ? Math.max(...playedGoalies.map(p => p.goalieStats?.w || 0)) : 0;
+                    const gGAA = playedGoalies.length ? Math.min(...playedGoalies.map(p => parseFloat(p.goalieStats?.gaa ?? 99))) : 99;
+                    const gSVP = playedGoalies.length ? Math.max(...playedGoalies.map(p => parseFloat(p.goalieStats?.svp || '0') || 0)) : 0;
+                    const gSO  = playedGoalies.length ? Math.max(...playedGoalies.map(p => p.goalieStats?.so || 0)) : 0;
                     
                     // Calculate label color - use primary if secondary is too light
                     const getColorBrightness = (hexColor) => {
@@ -6788,8 +6792,11 @@
                             </thead>
                             <tbody>
                               {goalies.map((player, idx) => {
-                                const gp = player.goalieStats?.gp || 0;
                                 const minSecs = goalieMinToSecs(player);
+                                // v64.4: a goalie with MIN 0:00 is never a leader for any stat,
+                                // regardless of gp. This guards every cell check below so a
+                                // benched backup with gp>0 but 0 minutes doesn't get highlighted.
+                                const hasPlayed = minSecs > 0;
                                 const gaaVal = parseFloat(player.goalieStats?.gaa ?? 99);
                                 const svpVal = parseFloat(player.goalieStats?.svp || '0') || 0;
                                 const wVal = player.goalieStats?.w || 0;
@@ -6799,16 +6806,16 @@
                                   <td className="border font-bold text-center" style={{ padding }}>{player.number}</td>
                                   <td className="border" style={{ padding, maxWidth: '100px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{player.firstName} {player.lastName}</td>
                                   <td className="border text-center" style={{ padding }}>{convertGradeToText(player.grade)}</td>
-                                  <td className="border text-center" style={{ padding, backgroundColor: gp > 0 && minSecs > 0 && minSecs === gMin ? '#FFFF00' : 'transparent' }}>{player.goalieStats?.min || '0:00'}</td>
-                                  <td className="border text-center" style={{ padding, backgroundColor: isMaxStat(wVal, gW) ? '#FFFF00' : 'transparent' }}>{wVal}</td>
+                                  <td className="border text-center" style={{ padding, backgroundColor: hasPlayed && minSecs === gMin ? '#FFFF00' : 'transparent' }}>{player.goalieStats?.min || '0:00'}</td>
+                                  <td className="border text-center" style={{ padding, backgroundColor: hasPlayed && isMaxStat(wVal, gW) ? '#FFFF00' : 'transparent' }}>{wVal}</td>
                                   <td className="border text-center" style={{ padding }}>{player.goalieStats?.l || 0}</td>
                                   <td className="border text-center" style={{ padding }}>{player.goalieStats?.t || 0}</td>
                                   <td className="border text-center" style={{ padding }}>{player.goalieStats?.sog || 0}</td>
                                   <td className="border text-center" style={{ padding }}>{player.goalieStats?.sv || 0}</td>
                                   <td className="border text-center" style={{ padding }}>{player.goalieStats?.ga || 0}</td>
-                                  <td className="border text-center font-bold" style={{ padding, backgroundColor: gp > 0 && gGAA < 99 && gaaVal === gGAA ? '#FFFF00' : 'transparent' }}>{player.goalieStats?.gaa?.toFixed(2) ?? '0.00'}</td>
-                                  <td className="border text-center font-bold" style={{ padding, backgroundColor: gp > 0 && svpVal > 0 && svpVal === gSVP ? '#FFFF00' : 'transparent' }}>{player.goalieStats?.svp || '.000'}</td>
-                                  <td className="border text-center" style={{ padding, backgroundColor: isMaxStat(soVal, gSO) ? '#FFFF00' : 'transparent' }}>{soVal}</td>
+                                  <td className="border text-center font-bold" style={{ padding, backgroundColor: hasPlayed && gGAA < 99 && gaaVal === gGAA ? '#FFFF00' : 'transparent' }}>{player.goalieStats?.gaa?.toFixed(2) ?? '0.00'}</td>
+                                  <td className="border text-center font-bold" style={{ padding, backgroundColor: hasPlayed && svpVal > 0 && svpVal === gSVP ? '#FFFF00' : 'transparent' }}>{player.goalieStats?.svp || '.000'}</td>
+                                  <td className="border text-center" style={{ padding, backgroundColor: hasPlayed && isMaxStat(soVal, gSO) ? '#FFFF00' : 'transparent' }}>{soVal}</td>
                                 </tr>
                                 );
                               })}
