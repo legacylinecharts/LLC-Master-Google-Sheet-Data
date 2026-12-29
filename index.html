@@ -6,7 +6,7 @@
          full desktop layout and scale it down. Mobile print on iOS still spills to 4 pages
          (known mobile-WebKit quirk) — coaches print from desktop. -->
     <meta name="viewport" content="width=760">
-    <title>LLC Master v65.5</title>
+    <title>LLC Master v65.6</title>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
@@ -6276,7 +6276,7 @@
                         col (D pairs) expands by 9 and the right col (13th F + goalies) shrinks by 9.
                         Combined with the right-col cards getting the goalie-card-extended +28px bleed,
                         every player card lands at ~240px. */}
-                    <div className="grid gap-1" style={{ gridTemplateColumns: 'calc(66.666% + 9px) 1fr' }}>
+                    <div className="grid gap-1" style={{ gridTemplateColumns: 'calc(66.666% + 9px) minmax(0, 1fr)' }}>
                       {/* LEFT COLUMN */}
                       <div className="flex flex-col gap-1">
                         <h2 style={{ fontSize: '13px' }} className="font-bold text-center">DEFENSE PAIRS</h2>
@@ -6401,7 +6401,7 @@
                       is (full - P - 2G) / 3 = 240). Goalie col shrinks by 9px, which with the
                       goalie-card-extended +28px bleed gives goalie card content = 239px.
                       Result: all player cards render at ~240px across every lineup format. */}
-                  <div className="grid gap-1 mb-1" style={{ gridTemplateColumns: 'calc(66.666% + 9px) 1fr' }}>
+                  <div className="grid gap-1 mb-1" style={{ gridTemplateColumns: 'calc(66.666% + 9px) minmax(0, 1fr)' }}>
                     <div className={`rounded p-0 border-2 ${colorClasses[lines.d1.color]}`}>
                       <div className="flex items-center gap-0">
                         <ColorPicker value={lines.d1.color} onChange={(c) => handleLineColorChange('d1', c)} />
@@ -6422,7 +6422,7 @@
                   </div>
 
                   {/* D2 + Backup Goalie — v65.5: same +9px tilt as D1 for uniform card widths. */}
-                  <div className="grid gap-1 mb-1" style={{ gridTemplateColumns: 'calc(66.666% + 9px) 1fr' }}>
+                  <div className="grid gap-1 mb-1" style={{ gridTemplateColumns: 'calc(66.666% + 9px) minmax(0, 1fr)' }}>
                     <div className={`rounded p-0 border-2 ${colorClasses[lines.d2.color]}`}>
                       <div className="flex items-center gap-0">
                         <ColorPicker value={lines.d2.color} onChange={(c) => handleLineColorChange('d2', c)} />
@@ -6479,8 +6479,8 @@
                     //     matches the D1/D2 tilt — D pair cards = 240, right col ~239 for goalie
                     //     (extended) or Notes 2-cell.
                     gridTemplateColumns: goalieMode === 'THREE_G_EJECT_D'
-                      ? 'calc(33.333% + 16px) 1fr calc(33.333% - 12px)'
-                      : 'calc(66.666% + 9px) 1fr'
+                      ? 'calc(33.333% + 16px) minmax(0, 1fr) calc(33.333% - 12px)'
+                      : 'calc(66.666% + 9px) minmax(0, 1fr)'
                   }}>
                     {(() => {
                       const notesTwoCell = (
