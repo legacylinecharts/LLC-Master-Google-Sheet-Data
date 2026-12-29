@@ -2,31 +2,11 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <!-- v64.5: viewport locked to the page's design width (7.875in content area ≈ 760px) so phones
-         render the full desktop layout and scale it down to the physical screen, instead of
-         squeezing the 3-column grid into 390px (which triggered the name auto-shrink). Coaches
-         pinch-zoom into a card for detail; whole-page glance stays identical to desktop. -->
+    <!-- v65.0: viewport locked to the page's 7.875in design width (~760px) so phones render the
+         full desktop layout and scale it down. Mobile print on iOS still spills to 4 pages
+         (known mobile-WebKit quirk) — coaches print from desktop. -->
     <meta name="viewport" content="width=760">
-    <script>
-      // v64.10: the mobile print spill (4 pages instead of 2 on iPhone/iPad) turned out to be
-      // a known mobile-WebKit quirk — fixed height + overflow:hidden on the print-page divs
-      // triggered iOS/Chrome Android to reserve a safety blank page after each one. The real
-      // fix lives in the @media print CSS (html/body must flow freely so the page divs' fixed
-      // dimensions don't trigger the safety behavior). All the v64.7-v64.9 iOS-detection code
-      // was fixing the wrong thing and has been removed.
-      //
-      // Kept the beforeprint/afterprint handlers as a safety net for Android Chrome and any
-      // future programmatic window.print() path — harmless if never triggered.
-      (function () {
-        var vp = document.querySelector('meta[name="viewport"]');
-        if (!vp) return;
-        var layoutContent = vp.getAttribute('content');
-        var printContent  = 'width=device-width, initial-scale=1.0';
-        window.addEventListener('beforeprint', function () { vp.setAttribute('content', printContent);  });
-        window.addEventListener('afterprint',  function () { vp.setAttribute('content', layoutContent); });
-      })();
-    </script>
-    <title>LLC Master v64.10</title>
+    <title>LLC Master v65.4</title>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
@@ -948,10 +928,10 @@
               line1: { lw: null, c: null, rw: null, color: 'WHITE' },
               line2: { lw: null, c: null, rw: null, color: 'WHITE' },
               line3: { lw: null, c: null, rw: null, color: 'WHITE' },
-              line4: { lw: null, c: null, rw: null, color: 'WHITE' },
+              line4: { lw: null, c: null, rw: null, rw2: null, color: 'WHITE' },  /* v65.2: rw2 holds the 13th F in THIRTEEN_FORWARDS mode */
               d1: { ld: null, rd: null, color: 'WHITE' },
               d2: { ld: null, rd: null, color: 'WHITE' },
-              d3: { ld: null, rd: null, color: 'WHITE' },
+              d3: { ld: null, rd: null, rd2: null, color: 'WHITE' },  /* v65.4: rd2 holds the 7th D in SEVEN_D mode */
               goalies: { starter: null, starterColor: 'WHITE', backup: null, backupColor: 'WHITE', third: null, thirdColor: 'WHITE' }
             };
           };
@@ -1022,25 +1002,40 @@
           const [showCareerStats, setShowCareerStats] = useState(false);
           const [showPronunciations, setShowPronunciations] = useState(false);
 
-          // v63.3: 3-goalie mode is now a 3-state string (replaces v60.9 boolean useThreeGoalies).
-          //   'STANDARD'          — 2 goalies, 12F / 6D, notes live in D3 right-column
-          //   'THREE_G_EJECT_F'   — 3 goalies, 11F / 6D (4th-line RW ejected to Available; notes move to Line 4 right-column; 3rd G takes D3 right-column)
-          //   'THREE_G_EJECT_D'   — 3 goalies, 12F / 5D (3rd-pair RD ejected to Available; notes move inline with D3 LD; 3rd G stays in D3 right-column)
+          // v63.3 / v65.2 / v65.4: 5-state mode.
+          //   'STANDARD'          — 2G / 12F / 6D, standard D/G section
+          //   'THREE_G_EJECT_F'   — 3G / 11F / 6D
+          //   'THREE_G_EJECT_D'   — 3G / 12F / 5D
+          //   'THIRTEEN_FORWARDS' — 2G / 13F / 5D (v65.2): D/G section replaced by two parallel
+          //                        columns (cols 1-2 = D pairs + notes, col 3 = 13th F + goalie
+          //                        stack). All player cards are the same size as forward cards.
+          //   'SEVEN_D'           — 2G / 11F / 7D (v65.4): Line 4 = LW+C+Notes (same as EJECT_F);
+          //                        D3 becomes a full-width 3-card line with ONE shared color frame
+          //                        (LD + RD + rd2), like a forward line of 3 skaters. Separate state
+          //                        from EJECT_F — in v65.2 they shared THREE_G_EJECT_F because the
+          //                        D3 right slot was assumed to fit "either a goalie or a Dman",
+          //                        but Gerrit's directive (12/29): 7D's D3 must display as one
+          //                        shared-frame line of 3 Dmen, not as 2D + goalie-sized card.
           // Backward-compat: migrates old 'hockey-scout-three-goalies' boolean key on first load.
           const [goalieMode, setGoalieMode] = useState(() => {
             try {
               const savedNew = localStorage.getItem('hockey-scout-goalie-mode');
-              if (savedNew === 'STANDARD' || savedNew === 'THREE_G_EJECT_F' || savedNew === 'THREE_G_EJECT_D') return savedNew;
+              if (savedNew === 'STANDARD' || savedNew === 'THREE_G_EJECT_F' || savedNew === 'THREE_G_EJECT_D' || savedNew === 'THIRTEEN_FORWARDS' || savedNew === 'SEVEN_D') return savedNew;
               const savedOld = localStorage.getItem('hockey-scout-three-goalies');
               return savedOld === 'true' ? 'THREE_G_EJECT_F' : 'STANDARD';
             } catch { return 'STANDARD'; }
           });
-          // v63.3: dropdown open/close for the +3rd Goalie button menu
+          // v63.3: dropdown open/close for the Lineup Format button menu
           const [goalieMenuOpen, setGoalieMenuOpen] = useState(false);
-          // v63.3: derived booleans for render branches
-          const isThreeG = goalieMode !== 'STANDARD';
-          const isEjectF = goalieMode === 'THREE_G_EJECT_F';
-          const isEjectD = goalieMode === 'THREE_G_EJECT_D';
+          // v63.3 / v65.2 / v65.4: derived booleans for render branches. isThreeG only covers the two
+          // actual 3-goalie modes (THIRTEEN_FORWARDS and SEVEN_D are 2G and render their own sections).
+          const isThreeG     = goalieMode === 'THREE_G_EJECT_F' || goalieMode === 'THREE_G_EJECT_D';
+          const isEjectF     = goalieMode === 'THREE_G_EJECT_F';
+          const isEjectD     = goalieMode === 'THREE_G_EJECT_D';
+          const isThirteenF  = goalieMode === 'THIRTEEN_FORWARDS';
+          const isSevenD     = goalieMode === 'SEVEN_D';
+          // v65.4: Line 4 renders as LW+C+Notes in EJECT_F AND SEVEN_D (both eject RW).
+          const isLine4TwoSlot = isEjectF || isSevenD;
 
           // v63.8: per-card venue overrides. Each card on page 1 has an inline-editable venue field;
           // typed overrides live here, keyed by card. Auto-fill (home team's known arena) shows as
@@ -1614,7 +1609,7 @@
                   }));
                 }
                 // v63.3: hydrate goalieMode from sheet (validated whitelist; falls back to local value otherwise)
-                if (d.goalieMode === 'STANDARD' || d.goalieMode === 'THREE_G_EJECT_F' || d.goalieMode === 'THREE_G_EJECT_D') {
+                if (d.goalieMode === 'STANDARD' || d.goalieMode === 'THREE_G_EJECT_F' || d.goalieMode === 'THREE_G_EJECT_D' || d.goalieMode === 'THIRTEEN_FORWARDS' || d.goalieMode === 'SEVEN_D') {
                   setGoalieMode(d.goalieMode);
                 }
                 // v63.8: hydrate venueOverrides from sheet so a coach's typed venue overrides follow them across devices
@@ -3264,9 +3259,13 @@
                 ['line1','line2','line3','line4'].forEach(l => {
                   if (nl[l]) { nl[l].lw=upd(nl[l].lw); nl[l].c=upd(nl[l].c); nl[l].rw=upd(nl[l].rw); }
                 });
+                // v65.2: line4.rw2 holds the 13th F in THIRTEEN_FORWARDS mode — refresh it too.
+                if (nl.line4 && 'rw2' in nl.line4) { nl.line4.rw2 = upd(nl.line4.rw2); }
                 ['d1','d2','d3'].forEach(d => {
                   if (nl[d]) { nl[d].ld=upd(nl[d].ld); nl[d].rd=upd(nl[d].rd); }
                 });
+                // v65.4: d3.rd2 holds the 7th D in SEVEN_D mode — refresh it too.
+                if (nl.d3 && 'rd2' in nl.d3) { nl.d3.rd2 = upd(nl.d3.rd2); }
                 if (nl.goalies) { nl.goalies.starter=upd(nl.goalies.starter); nl.goalies.backup=upd(nl.goalies.backup); nl.goalies.third=upd(nl.goalies.third); }
                 return nl;
               });
@@ -3800,23 +3799,31 @@
           // visible again and ready for a drag-drop or Available-list click.
           const applyGoalieMode = (next) => {
             if (next === goalieMode) { setGoalieMenuOpen(false); return; }
+            const prevMode = goalieMode;
             setLines(prev => {
               let out = prev;
               if (next === 'STANDARD') {
-                // 3rd goalie slot disappears
-                if (out.goalies && out.goalies.third) {
-                  out = { ...out, goalies: { ...out.goalies, third: null } };
-                }
+                if (out.goalies && out.goalies.third) out = { ...out, goalies: { ...out.goalies, third: null } };
               } else if (next === 'THREE_G_EJECT_F') {
-                // Line 4 RW slot disappears
-                if (out.line4 && out.line4.rw) {
-                  out = { ...out, line4: { ...out.line4, rw: null } };
-                }
+                if (out.line4 && out.line4.rw)         out = { ...out, line4: { ...out.line4, rw: null } };
               } else if (next === 'THREE_G_EJECT_D') {
-                // D3 RD slot disappears
-                if (out.d3 && out.d3.rd) {
-                  out = { ...out, d3: { ...out.d3, rd: null } };
-                }
+                if (out.d3 && out.d3.rd)               out = { ...out, d3: { ...out.d3, rd: null } };
+              } else if (next === 'THIRTEEN_FORWARDS') {
+                // v65.2: 13F uses 5D — D3 RD becomes notes; eject any player there.
+                if (out.d3 && out.d3.rd)               out = { ...out, d3: { ...out.d3, rd: null } };
+              } else if (next === 'SEVEN_D') {
+                // v65.4: 7D ejects Line 4 RW (Line 4 becomes LW+C+Notes like EJECT_F) AND the
+                // 3rd goalie if one was set in a prior 3G mode (SEVEN_D is 2G).
+                if (out.line4 && out.line4.rw)         out = { ...out, line4: { ...out.line4, rw: null } };
+                if (out.goalies && out.goalies.third)  out = { ...out, goalies: { ...out.goalies, third: null } };
+              }
+              // v65.2: switching AWAY from 13F also ejects the 13th-F slot (line4.rw2).
+              if (prevMode === 'THIRTEEN_FORWARDS' && next !== 'THIRTEEN_FORWARDS') {
+                if (out.line4 && out.line4.rw2)        out = { ...out, line4: { ...out.line4, rw2: null } };
+              }
+              // v65.4: switching AWAY from 7D also ejects the 7th-D slot (d3.rd2).
+              if (prevMode === 'SEVEN_D' && next !== 'SEVEN_D') {
+                if (out.d3 && out.d3.rd2)              out = { ...out, d3: { ...out.d3, rd2: null } };
               }
               return out;
             });
@@ -4274,13 +4281,13 @@
                   )}
                 </div>
                 
-                <div style={{
+                <div style={{ 
                   width: '67.5%',
                   paddingLeft: '4px',
                   paddingRight: '4px',
                   display: 'flex',
                   flexDirection: 'column',
-                  justifyContent: 'flex-end',   /* v64.5: bottom-justify the name + info + stats stack */
+                  justifyContent: 'flex-start',
                   gap: '0px'
                 }}>
                   <div 
@@ -5630,24 +5637,25 @@
                         <span>{coachNotes.notesVisible ? 'ON' : 'OFF'}</span>
                       </div>
                     </button>
-                    {/* v63.3: +3rd Goalie as a dropdown with 3 choices (STANDARD / EJECT_F / EJECT_D).
-                        Transition helper handles auto-ejecting the slot that is about to disappear so
-                        no stranded player is hidden off-chart. */}
+                    {/* v65.2: renamed from "+3rd Goalie" to "Lineup Format" — same goalieMode state,
+                        now covers 5 options including 13 Forwards and 7th Dman. 🥅 → 📋 to match. */}
                     <div className="relative inline-block">
                       <button
                         onClick={() => setGoalieMenuOpen(!goalieMenuOpen)}
-                        className={`${isThreeG ? 'bg-amber-600 hover:bg-amber-700' : 'bg-gray-500 hover:bg-gray-600'} text-white px-3 py-1 rounded flex items-center gap-1 font-semibold`}
+                        className={`${isThreeG || isThirteenF || isSevenD ? 'bg-amber-600 hover:bg-amber-700' : 'bg-gray-500 hover:bg-gray-600'} text-white px-3 py-1 rounded flex items-center gap-1 font-semibold`}
                         style={{ lineHeight: '1.1' }}
                         title={
-                          goalieMode === 'STANDARD'    ? '2-goalie mode (default). Click to choose a 3-goalie layout.' :
-                          goalieMode === 'THREE_G_EJECT_F' ? '3-goalie mode: 4th-line RW ejected (11F / 6D). Click to change.' :
-                                                            '3-goalie mode: 3rd-pair RD ejected (12F / 5D). Click to change.'
+                          goalieMode === 'STANDARD'          ? 'Standard lineup (2G / 12F / 6D). Click to choose a different layout.' :
+                          goalieMode === 'THREE_G_EJECT_F'   ? '3-goalie layout (3G / 11F / 6D). Click to change.' :
+                          goalieMode === 'THREE_G_EJECT_D'   ? '3-goalie layout (3G / 12F / 5D). Click to change.' :
+                          goalieMode === 'THIRTEEN_FORWARDS' ? '13 Forwards layout (2G / 13F / 5D). Click to change.' :
+                          /* SEVEN_D */                        '7th Dman layout (2G / 11F / 7D). Click to change.'
                         }
                       >
-                        <span style={{ fontSize: '14px' }}>🥅</span>
+                        <span style={{ fontSize: '14px' }}>📋</span>
                         <div className="flex flex-col items-start" style={{ fontSize: '10px' }}>
-                          <span>{goalieMode === 'STANDARD' ? '+3rd' : (isEjectF ? '3G: F' : '3G: D')}</span>
-                          <span>{goalieMode === 'STANDARD' ? 'Goalie ▾' : 'Eject ▾'}</span>
+                          <span>Lineup</span>
+                          <span>Format ▾</span>
                         </div>
                       </button>
                       {goalieMenuOpen && (
@@ -5692,6 +5700,32 @@
                               <span style={{ fontSize: '14px' }}>🥅</span>
                               <span style={{ fontSize: '12px', flex: 1, textAlign: 'left' }}>3 Goalies (12 F &amp; 5 D)</span>
                               {isEjectD && <span style={{ fontSize: '14px' }}>✓</span>}
+                            </button>
+                            {/* v65.2: 13 Forwards — D/G section rebuilt as two parallel columns
+                                (cols 1-2 = D pairs + notes, col 3 = 13th F + goalie stack). */}
+                            <button
+                              onClick={() => applyGoalieMode('THIRTEEN_FORWARDS')}
+                              className={`w-full flex items-center gap-2 px-3 py-2 font-semibold text-white ${isThirteenF ? 'bg-amber-700' : 'bg-amber-500 hover:bg-amber-600'}`}
+                              style={{ lineHeight: '1.1' }}
+                              title="2G / 13F / 5D. 13th forward + both goalies live in col 3; D pairs + notes in cols 1-2."
+                            >
+                              <span style={{ fontSize: '14px' }}>🅵</span>
+                              <span style={{ fontSize: '12px', flex: 1, textAlign: 'left' }}>13 Forwards (13 F &amp; 5 D)</span>
+                              {isThirteenF && <span style={{ fontSize: '14px' }}>✓</span>}
+                            </button>
+                            {/* v65.4: 7th Dman — its OWN state (SEVEN_D). Line 4 same as EJECT_F
+                                (LW+C+Notes, RW ejected), D3 becomes a full-width 3-card line with
+                                ONE shared color frame (LD+RD+rd2), like a forward line of 3
+                                skaters. Goalies = 2 (no 3rd goalie). */}
+                            <button
+                              onClick={() => applyGoalieMode('SEVEN_D')}
+                              className={`w-full flex items-center gap-2 px-3 py-2 font-semibold text-white ${isSevenD ? 'bg-amber-700' : 'bg-amber-500 hover:bg-amber-600'}`}
+                              style={{ lineHeight: '1.1' }}
+                              title="2G / 11F / 7D. Line 4 = LW+C+Notes; D3 = LD+RD+7D in one shared color frame."
+                            >
+                              <span style={{ fontSize: '14px' }}>🅳</span>
+                              <span style={{ fontSize: '12px', flex: 1, textAlign: 'left' }}>7th Dman (11 F &amp; 7 D)</span>
+                              {isSevenD && <span style={{ fontSize: '14px' }}>✓</span>}
                             </button>
                           </div>
                         </>
@@ -5743,10 +5777,10 @@
                             line1: { lw: null, c: null, rw: null, color: 'WHITE' },
                             line2: { lw: null, c: null, rw: null, color: 'WHITE' },
                             line3: { lw: null, c: null, rw: null, color: 'WHITE' },
-                            line4: { lw: null, c: null, rw: null, color: 'WHITE' },
+                            line4: { lw: null, c: null, rw: null, rw2: null, color: 'WHITE' },  /* v65.2: rw2 holds the 13th F in THIRTEEN_FORWARDS mode */
                             d1: { ld: null, rd: null, color: 'WHITE' },
                             d2: { ld: null, rd: null, color: 'WHITE' },
-                            d3: { ld: null, rd: null, color: 'WHITE' },
+                            d3: { ld: null, rd: null, rd2: null, color: 'WHITE' },  /* v65.4: rd2 holds the 7th D in SEVEN_D mode */
                             goalies: { starter: null, starterColor: 'WHITE', backup: null, backupColor: 'WHITE' }
                           });
                           console.log('🧹 Cleared all line assignments');
@@ -6121,9 +6155,18 @@
                       </div>
                     </div>
                   ))}
-                  {/* Line 4 — v63.3: 3-slot (LW+C+RW) in STANDARD and D-eject modes; 2-slot (LW+C) + notes only in F-eject.
-                      D-eject keeps all 12 forwards on-chart; its layout surgery happens in the D3 row below. */}
-                  {!isEjectF ? (
+                  {/* Line 4 — v63.3/v65.4: 3-slot (LW+C+RW) in STANDARD, D-eject, and 13F modes;
+                      2-slot (LW+C) + Notes in F-eject AND 7D modes (both eject RW).
+                      D-eject keeps all 12 forwards on-chart; its layout surgery happens in the D3 row below.
+                      v65.4 width fix: in the 2-slot branch the outer grid uses gridTemplateColumns
+                      calc(66.666% + 8px) 1fr so the Line 4 pair wrapper is 8px wider than plain
+                      col-span-2 of a grid-cols-3 would give. That +8px is 2*(P/6) where P=28 is
+                      the picker width — it cancels the picker-overhead gap between a 2-card pair
+                      (picker eats P/2 per card) and a 3-card line (picker eats P/3 per card), so
+                      Line 4's LW and C cards render at the SAME width as Line 1-3 cards.
+                      Notes shrinks by 8px to compensate (Gerrit's rule: player cards always same
+                      size across all lineup formats, notes adjusts). */}
+                  {!isLine4TwoSlot ? (
                     <div key="line4" className={`mb-1 rounded p-0 border-2 ${colorClasses[lines.line4.color]}`}>
                       <div className="flex items-center gap-0 mb-0">
                         <ColorPicker value={lines.line4.color} onChange={(c) => handleLineColorChange('line4', c)} />
@@ -6135,8 +6178,8 @@
                       </div>
                     </div>
                   ) : (
-                    <div key="line4" className="grid grid-cols-3 gap-1 mb-1">
-                      <div className={`col-span-2 rounded p-0 border-2 ${colorClasses[lines.line4.color]}`}>
+                    <div key="line4" className="grid gap-1 mb-1" style={{ gridTemplateColumns: 'calc(66.666% + 8px) 1fr' }}>
+                      <div className={`rounded p-0 border-2 ${colorClasses[lines.line4.color]}`}>
                         <div className="flex items-center gap-0">
                           <ColorPicker value={lines.line4.color} onChange={(c) => handleLineColorChange('line4', c)} />
                           <div className="flex-1 grid grid-cols-2 gap-1">
@@ -6146,9 +6189,10 @@
                         </div>
                       </div>
                       {/* Notes container relocated here when 3-goalie mode is on. Identical 1/3 width × 85px geometry as D3 right column. */}
+                      {/* v65.0: each cell hides on print when empty — mirrors the Managers / Injured pattern on page 1. */}
                       <div className={`grid grid-cols-2 gap-2 ${!coachNotes.notesVisible ? 'notes-text-hidden' : ''}`} style={{ height: '85px' }}>
-                        <div className="border-2 rounded flex flex-col" style={{ 
-                          borderColor: myTeamSetup.colors.primary, 
+                        <div className={`border-2 rounded flex flex-col ${!(coachNotes.pk || '').trim() ? 'print-hide-empty' : ''}`} style={{
+                          borderColor: myTeamSetup.colors.primary,
                           background: `${myTeamSetup.colors.primary}10`,
                           padding: '2px'
                         }}>
@@ -6162,10 +6206,10 @@
                           />
                           <div className="flex-1 flex flex-col justify-around" style={{ fontSize: '9px', lineHeight: '1.0' }}>
                             {[0,1,2,3,4].map(i => (
-                              <input 
+                              <input
                                 key={i}
-                                type="text" 
-                                placeholder="" 
+                                type="text"
+                                placeholder=""
                                 className="w-full border-0 bg-transparent text-center"
                                 style={{ fontSize: '9px', padding: '0px', outline: 'none', fontWeight: 'normal' }}
                                 value={coachNotes.pk?.split('\n')[i] || ''}
@@ -6178,8 +6222,8 @@
                             ))}
                           </div>
                         </div>
-                        <div className="border-2 rounded flex flex-col" style={{ 
-                          borderColor: myTeamSetup.colors.primary, 
+                        <div className={`border-2 rounded flex flex-col ${!(coachNotes.pp || '').trim() ? 'print-hide-empty' : ''}`} style={{
+                          borderColor: myTeamSetup.colors.primary,
                           background: `${myTeamSetup.colors.primary}10`,
                           padding: '2px'
                         }}>
@@ -6214,7 +6258,127 @@
                   )}
                 </div>
 
-                {/* Defense Pairs + Goalies + PK/PP */}
+                {/* Defense Pairs + Goalies + PK/PP. v65.2: 13F mode renders a totally different
+                    section built as two parallel columns so col 3 can have independent row heights
+                    (the 13th-F card + both goalie cards) without leaving blank space next to the D
+                    pairs. All other modes render the existing section unchanged. */}
+                {isThirteenF ? (
+                  <div className="mb-1">
+                    {/* v65.2 THIRTEEN_FORWARDS layout — two parallel columns inside one grid.
+                        LEFT COL (col-span-2): DEFENSE PAIRS header, column labels, 3 D pair rows
+                                               (D3 shows LD + Notes in place of RD).
+                        RIGHT COL (col-span-1): 13th F player card, GOALIES text, STARTER box,
+                                                Starter G card, Backup G card. All cards use the
+                                                same CSS as forward-line cards — no goalie-extended
+                                                width bleed — so every card on the chart is the
+                                                same size.  */}
+                    <div className="grid grid-cols-3 gap-1">
+                      {/* LEFT COLUMN (cols 1-2) */}
+                      <div className="col-span-2 flex flex-col gap-1">
+                        <h2 style={{ fontSize: '13px' }} className="font-bold text-center">DEFENSE PAIRS</h2>
+                        <div className="grid grid-cols-2 gap-1">
+                          <div className="text-xs font-bold text-center" style={{ fontSize: '11px', backgroundColor: '#222222', color: '#FFFFFF', padding: '2px 0', borderRadius: '4px' }}>LEFT DEFENSE</div>
+                          <div className="text-xs font-bold text-center" style={{ fontSize: '11px', backgroundColor: '#222222', color: '#FFFFFF', padding: '2px 0', borderRadius: '4px' }}>RIGHT DEFENSE</div>
+                        </div>
+                        {/* D1 pair — same structure as Standard, minus the grid wrap */}
+                        <div className={`rounded p-0 border-2 ${colorClasses[lines.d1.color]}`}>
+                          <div className="flex items-center gap-0">
+                            <ColorPicker value={lines.d1.color} onChange={(c) => handleLineColorChange('d1', c)} />
+                            <div className="flex-1 grid grid-cols-2 gap-1">
+                              <LineSlot line="d1" position="ld" label="LD" showLabel={false} />
+                              <LineSlot line="d1" position="rd" label="RD" showLabel={false} />
+                            </div>
+                          </div>
+                        </div>
+                        {/* D2 pair */}
+                        <div className={`rounded p-0 border-2 ${colorClasses[lines.d2.color]}`}>
+                          <div className="flex items-center gap-0">
+                            <ColorPicker value={lines.d2.color} onChange={(c) => handleLineColorChange('d2', c)} />
+                            <div className="flex-1 grid grid-cols-2 gap-1">
+                              <LineSlot line="d2" position="ld" label="LD" showLabel={false} />
+                              <LineSlot line="d2" position="rd" label="RD" showLabel={false} />
+                            </div>
+                          </div>
+                        </div>
+                        {/* D3 row — v65.3: D3 LD wrapper widened by 14px and Notes narrowed by the
+                            same, so D3 LD CARD (after picker) matches D1/D2 LD card width.
+                            D1/D2 LD lives inside a pair wrapper that shares one picker across
+                            two cards (picker eats 14px per card), while D3 LD sits in its own
+                            wrapper with the picker eating the full 28px — the +14/-14 cancels
+                            that difference. Notes keep their own grey styling (NO D color frame). */}
+                        <div className="grid gap-1" style={{ gridTemplateColumns: 'calc(50% + 14px) 1fr' }}>
+                          <div className={`rounded p-0 border-2 ${colorClasses[lines.d3.color]}`}>
+                            <div className="flex items-center gap-0">
+                              <ColorPicker value={lines.d3.color} onChange={(c) => handleLineColorChange('d3', c)} />
+                              <div className="flex-1" style={{ minWidth: 0 }}>
+                                <LineSlot line="d3" position="ld" label="LD" showLabel={false} />
+                              </div>
+                            </div>
+                          </div>
+                          <div className={`grid grid-cols-2 gap-2 ${!coachNotes.notesVisible ? 'notes-text-hidden' : ''}`}>
+                            <div className={`border-2 rounded flex flex-col ${!(coachNotes.pk || '').trim() ? 'print-hide-empty' : ''}`} style={{
+                              borderColor: myTeamSetup.colors.primary,
+                              background: `${myTeamSetup.colors.primary}10`,
+                              padding: '2px'
+                            }}>
+                              <input type="text" value={coachNotes.pkTitle || ''} placeholder="Add Notes" onChange={(e) => setCoachNotes({...coachNotes, pkTitle: e.target.value})} className="w-full border-0 bg-transparent text-center font-bold placeholder-print-hide" style={{ fontSize: '10px', padding: '0px', outline: 'none', marginBottom: '0px' }} />
+                              <div className="flex-1 flex flex-col justify-around" style={{ fontSize: '9px', lineHeight: '1.0' }}>
+                                {[0,1,2,3,4].map(i => (
+                                  <input key={i} type="text" placeholder="" className="w-full border-0 bg-transparent text-center" style={{ fontSize: '9px', padding: '0px', outline: 'none', fontWeight: 'normal' }} value={coachNotes.pk?.split('\n')[i] || ''} onChange={(e) => { const pkLines = coachNotes.pk?.split('\n') || ['','','','','']; pkLines[i] = e.target.value; setCoachNotes({...coachNotes, pk: pkLines.join('\n')}); }} />
+                                ))}
+                              </div>
+                            </div>
+                            <div className={`border-2 rounded flex flex-col ${!(coachNotes.pp || '').trim() ? 'print-hide-empty' : ''}`} style={{
+                              borderColor: myTeamSetup.colors.primary,
+                              background: `${myTeamSetup.colors.primary}10`,
+                              padding: '2px'
+                            }}>
+                              <input type="text" value={coachNotes.ppTitle || ''} placeholder="Add Notes" onChange={(e) => setCoachNotes({...coachNotes, ppTitle: e.target.value})} className="w-full border-0 bg-transparent text-center font-bold placeholder-print-hide" style={{ fontSize: '10px', padding: '0px', outline: 'none', marginBottom: '0px' }} />
+                              <div className="flex-1 flex flex-col justify-around" style={{ fontSize: '9px', lineHeight: '1.0' }}>
+                                {[0,1,2,3,4].map(i => (
+                                  <input key={i} type="text" placeholder="" className="w-full border-0 bg-transparent text-center" style={{ fontSize: '9px', padding: '0px', outline: 'none', fontWeight: 'normal' }} value={coachNotes.pp?.split('\n')[i] || ''} onChange={(e) => { const ppLines = coachNotes.pp?.split('\n') || ['','','','','']; ppLines[i] = e.target.value; setCoachNotes({...coachNotes, pp: ppLines.join('\n')}); }} />
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      {/* RIGHT COLUMN (col 3) — independent row heights from the left col */}
+                      <div className="flex flex-col gap-1">
+                        {/* 13th F card — same wrapper/color as Line 4, since it's the 13th forward.
+                            v65.3: ColorPicker on the RIGHT (outer edge of col 3). */}
+                        <div className={`rounded p-0 border-2 ${colorClasses[lines.line4.color]}`}>
+                          <div className="flex items-center gap-0">
+                            <div className="flex-1" style={{ minWidth: 0 }}>
+                              <LineSlot line="line4" position="rw2" label="RW" showLabel={false} />
+                            </div>
+                            <ColorPicker value={lines.line4.color} onChange={(c) => handleLineColorChange('line4', c)} />
+                          </div>
+                        </div>
+                        <h2 style={{ fontSize: '13px' }} className="font-bold text-center">GOALIES</h2>
+                        <div className="text-xs font-bold text-center" style={{ fontSize: '11px', backgroundColor: '#222222', color: '#FFFFFF', padding: '2px 0', borderRadius: '4px' }}>STARTER</div>
+                        {/* Starter goalie — v65.3: ColorPicker on the RIGHT (outer edge of col 3). */}
+                        <div className={`rounded p-0 border-2 ${colorClasses[lines.goalies.starterColor]}`}>
+                          <div className="flex items-center gap-0">
+                            <div className="flex-1" style={{ minWidth: 0 }}>
+                              <LineSlot line="goalies" position="starter" label="Starter" showLabel={false} />
+                            </div>
+                            <ColorPicker value={lines.goalies.starterColor} onChange={(c) => handleGoalieColorChange('starter', c)} />
+                          </div>
+                        </div>
+                        {/* Backup goalie — v65.3: ColorPicker on the RIGHT (outer edge of col 3). */}
+                        <div className={`rounded p-0 border-2 ${colorClasses[lines.goalies.backupColor]}`}>
+                          <div className="flex items-center gap-0">
+                            <div className="flex-1" style={{ minWidth: 0 }}>
+                              <LineSlot line="goalies" position="backup" label="Backup" showLabel={false} />
+                            </div>
+                            <ColorPicker value={lines.goalies.backupColor} onChange={(c) => handleGoalieColorChange('backup', c)} />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
                 <div className="mb-1">
                   <div className="grid grid-cols-3 gap-2 mb-0">
                     <h2 style={{ fontSize: '13px' }} className="font-bold col-span-2 text-center">DEFENSE PAIRS</h2>
@@ -6269,16 +6433,43 @@
                     </div>
                   </div>
 
-                  {/* D3 row — v63.3: three layouts selected by goalieMode.
+                  {/* D3 row — v63.3/v65.4: layouts selected by goalieMode.
                       STANDARD: [LD+RD col-span-2]  + [Notes 2-cell 1/3]
                       EJECT_F:  [LD+RD col-span-2]  + [3rd Goalie 1/3]
                       EJECT_D:  [LD alone 1/3] + [Notes 2-cell 1/3] + [3rd Goalie 1/3]
-                      JSX constants factor the shared pieces so each branch stays one line. */}
-                  <div className="grid grid-cols-3 gap-1 mb-1">
+                      SEVEN_D:  full-width [LD + RD + rd2] 3-card line, ONE shared color frame
+                                (rendered OUTSIDE this grid wrapper — see the isSevenD branch above).
+                      JSX constants factor the shared pieces so each branch stays one line.
+                      v65.3: in EJECT_D the grid shifts D3 LD +14px wider and Notes -14px narrower
+                      so the solo D3 LD card (picker eats full 28px) matches the D1/D2 LD card width
+                      (picker shared across the pair, 14px per card). Same compensation as the 13F
+                      left col. STANDARD / EJECT_F keep the plain 3-equal-cols grid. */}
+                  {isSevenD ? (
+                    // v65.4: D3 as a forward-style 3-card line. Shared picker + grid-cols-3 inner
+                    // gives each D card the SAME width as a standard forward card (one card per
+                    // grid cell, one picker for the whole line). D1/D2 cards remain in their own
+                    // pair wrappers above; Notes already moved to Line 4 right (isLine4TwoSlot).
+                    <div key="d3-sevenD" className={`mb-1 rounded p-0 border-2 ${colorClasses[lines.d3.color]}`}>
+                      <div className="flex items-center gap-0">
+                        <ColorPicker value={lines.d3.color} onChange={(c) => handleLineColorChange('d3', c)} />
+                        <div className="flex-1 grid grid-cols-3 gap-1">
+                          <LineSlot line="d3" position="ld"  label="LD" showLabel={false} />
+                          <LineSlot line="d3" position="rd"  label="RD" showLabel={false} />
+                          <LineSlot line="d3" position="rd2" label="D7" showLabel={false} />
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                  <div className="grid gap-1 mb-1" style={{
+                    gridTemplateColumns: goalieMode === 'THREE_G_EJECT_D'
+                      ? 'calc(33.333% + 14px) calc(33.333% - 14px) 1fr'
+                      : 'repeat(3, minmax(0, 1fr))'
+                  }}>
                     {(() => {
                       const notesTwoCell = (
+                        // v65.0: each cell hides on print when empty — mirrors the Managers / Injured pattern.
                         <div className={`grid grid-cols-2 gap-2 ${!coachNotes.notesVisible ? 'notes-text-hidden' : ''}`} style={{ height: '85px' }}>
-                          <div className="border-2 rounded flex flex-col" style={{
+                          <div className={`border-2 rounded flex flex-col ${!(coachNotes.pk || '').trim() ? 'print-hide-empty' : ''}`} style={{
                             borderColor: myTeamSetup.colors.primary,
                             background: `${myTeamSetup.colors.primary}10`,
                             padding: '2px'
@@ -6310,7 +6501,7 @@
                             </div>
                           </div>
 
-                          <div className="border-2 rounded flex flex-col" style={{
+                          <div className={`border-2 rounded flex flex-col ${!(coachNotes.pp || '').trim() ? 'print-hide-empty' : ''}`} style={{
                             borderColor: myTeamSetup.colors.primary,
                             background: `${myTeamSetup.colors.primary}10`,
                             padding: '2px'
@@ -6379,7 +6570,9 @@
                       /* STANDARD */                        return (<>{d3PairFull}{notesTwoCell}</>);
                     })()}
                   </div>
+                  )}
                 </div>
+                )}
 
                 {/* Manager and Injured Boxes */}
                 <div className="grid grid-cols-2 gap-2 mt-1">
@@ -7038,37 +7231,7 @@
                     size: 8.5in 11in;
                     margin: 0.3125in;
                   }
-
-                  /* v64.10: mobile print spill fix (iPhone/iPad, Chrome Android).
-                     Mobile-WebKit print engines reserve a blank "safety" page after any
-                     fixed-height + overflow:hidden container, even when content doesn't
-                     actually overflow. The .print-page-1/.print-page-2 divs have both
-                     (max-height: 10.375in + overflow: hidden) — on desktop that's fine, on
-                     mobile it caused each report page to become two physical sheets (4 total
-                     instead of 2). The fix: tell the print engine that html and body flow
-                     naturally (auto height, visible overflow). That makes the fixed-size
-                     page divs safe — the browser stops reserving safety pages around them.
-                     Source: dev.to/wattorex phantom-blank-page writeup, validated with
-                     Playwright across three content scenarios. Width constraint kept so the
-                     content centers correctly in the print viewport; height treatment is
-                     what actually breaks the safety-page trigger. The print-color-adjust
-                     rules ensure team-color backgrounds print accurately on mobile too. */
-                  html, body {
-                    height: auto !important;
-                    min-height: 0 !important;
-                    max-height: none !important;
-                    overflow: visible !important;
-                    width: 7.875in !important;
-                    max-width: 7.875in !important;
-                    margin: 0 auto !important;
-                    padding: 0 !important;
-                    -webkit-text-size-adjust: 100% !important;
-                  }
-                  * {
-                    -webkit-print-color-adjust: exact !important;
-                    print-color-adjust: exact !important;
-                  }
-
+                  
                   * {
                     box-sizing: border-box !important;
                   }
