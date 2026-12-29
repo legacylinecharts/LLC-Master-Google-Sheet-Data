@@ -8,23 +8,31 @@
          pinch-zoom into a card for detail; whole-page glance stays identical to desktop. -->
     <meta name="viewport" content="width=760">
     <script>
-      // v64.5: on-screen, the viewport above forces the mobile browser to render at 760px wide
-      // so the phone sees the same layout as desktop. But iOS Safari also uses the layout
-      // viewport to compose printed pages — and 760px is larger than the 7.875in print content
-      // width, so each printable page scales up and spills onto a second physical sheet.
-      // Fix: swap the viewport back to device-width just before printing, restore afterward.
-      // Desktop browsers ignore the viewport meta tag for print entirely, so this is a pure
-      // mobile-only fix — computer print behavior is untouched.
+      // v64.8: tag iOS devices with an 'ios-device' class on <html> so CSS can compress the
+      // print output ONLY during iOS print, without touching the on-screen view or any other
+      // device. iOS keeps the pretty v64.5 desktop-look phone view; the CSS @media print block
+      // further down scales iOS print output down ~8% so each report page fits on one physical
+      // sheet instead of spilling to a second. Android, desktop, and all other browsers are
+      // fully untouched.
+      //
+      // Kept the beforeprint/afterprint handlers as a safety net for Android Chrome and any
+      // future programmatic window.print() path — harmless on iOS (iOS share-sheet print
+      // doesn't fire the events anyway).
       (function () {
         var vp = document.querySelector('meta[name="viewport"]');
         if (!vp) return;
+        var isiOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        if (isiOS) {
+          document.documentElement.classList.add('ios-device');
+        }
         var layoutContent = vp.getAttribute('content');
         var printContent  = 'width=device-width, initial-scale=1.0';
         window.addEventListener('beforeprint', function () { vp.setAttribute('content', printContent);  });
         window.addEventListener('afterprint',  function () { vp.setAttribute('content', layoutContent); });
       })();
     </script>
-    <title>LLC Master v64.6</title>
+    <title>LLC Master v64.8</title>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
@@ -7051,6 +7059,18 @@
                     margin: 0 auto !important;
                     padding: 0 !important;
                     -webkit-text-size-adjust: 100% !important;
+                  }
+
+                  /* v64.8: iOS-only print compression. Even with the width override above, iOS
+                     Safari's print pipeline still scales the layout up ~7% from the width=760
+                     viewport, so each report page spills onto a second physical sheet. The CSS
+                     `zoom` property (WebKit-supported) actually re-lays out the page at a
+                     smaller scale, which recomputes page breaks — so content that was spilling
+                     now fits. 0.90 = ~10% shrink, chosen to absorb the iOS up-scale with a bit
+                     of slack. Everyone else (Android, desktop) sees NO change — this rule only
+                     matches when html.ios-device is present, which is set only on iOS devices. */
+                  html.ios-device, html.ios-device body {
+                    zoom: 0.90 !important;
                   }
 
                   * {
