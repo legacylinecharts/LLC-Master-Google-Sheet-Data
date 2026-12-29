@@ -6,7 +6,7 @@
          full desktop layout and scale it down. Mobile print on iOS still spills to 4 pages
          (known mobile-WebKit quirk) — coaches print from desktop. -->
     <meta name="viewport" content="width=760">
-    <title>LLC Master v65.7</title>
+    <title>LLC Master v65.9</title>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
@@ -33,6 +33,22 @@
            bleed means the goalie card content stays 240 wide in print (matching forwards),
            with the overhang extending into the right page margin (0.3125in margin > 28px
            overhang, so it still fits inside the paper). */
+
+        /* v65.9: when the user toggles Notes OFF (notes-text-hidden class), hide the
+           entire notes 2-cell block in print — not just the text. Without this the notes
+           cells still show as empty white boxes with grey borders, which looks messy. */
+        .notes-text-hidden {
+          visibility: hidden !important;
+        }
+        /* v65.9: empty player slots. The pair wrapper has bg-{color}-200 that fills its
+           interior. For an empty slot, that tint bleeds through and looks like a half-filled
+           colored rectangle. Make every pair wrapper's bg transparent in print so filled
+           cards still read fine (they have their own white bg) but empty slot cells sit on
+           plain white page bg — same "invisible" treatment as empty notes get. The team
+           color still shows as the pair's border. */
+        div.rounded.p-0.border-2[class*="bg-"] {
+          background-color: transparent !important;
+        }
       }
     </style>
     <style>
@@ -6586,7 +6602,10 @@
                         <div className={`rounded p-0 border-2 ${colorClasses[lines.d3.color]}`}>
                           <div className="flex items-center gap-0">
                             <ColorPicker value={lines.d3.color} onChange={(c) => handleLineColorChange('d3', c)} />
-                            <div className="flex-1">
+                            {/* v65.8: minWidth: 0 keeps the flex-1 from expanding past its share.
+                                Without it the LineSlot's intrinsic min-content width (player name,
+                                jersey number) pushed the solo D3 LD card to 248 instead of 241. */}
+                            <div className="flex-1" style={{ minWidth: 0 }}>
                               <LineSlot line="d3" position="ld" label="LD" showLabel={false} />
                             </div>
                           </div>
