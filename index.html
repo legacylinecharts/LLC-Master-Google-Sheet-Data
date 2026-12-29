@@ -32,7 +32,7 @@
         window.addEventListener('afterprint',  function () { vp.setAttribute('content', layoutContent); });
       })();
     </script>
-    <title>LLC Master v64.8</title>
+    <title>LLC Master v64.9</title>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
@@ -7061,15 +7061,20 @@
                     -webkit-text-size-adjust: 100% !important;
                   }
 
-                  /* v64.8: iOS-only print compression. Even with the width override above, iOS
+                  /* v64.9: iOS-only print compression. Even with the width override above, iOS
                      Safari's print pipeline still scales the layout up ~7% from the width=760
                      viewport, so each report page spills onto a second physical sheet. The CSS
-                     `zoom` property (WebKit-supported) actually re-lays out the page at a
-                     smaller scale, which recomputes page breaks — so content that was spilling
-                     now fits. 0.90 = ~10% shrink, chosen to absorb the iOS up-scale with a bit
-                     of slack. Everyone else (Android, desktop) sees NO change — this rule only
-                     matches when html.ios-device is present, which is set only on iOS devices. */
-                  html.ios-device, html.ios-device body {
+                     zoom property (WebKit-supported) actually re-lays out the page at a smaller
+                     scale, which recomputes page breaks — so content that was spilling now fits.
+                     0.90 = ~10% shrink, chosen to absorb the iOS up-scale with a bit of slack.
+                     Everyone else (Android, desktop) sees NO change — this rule only matches
+                     when html.ios-device is present, which is set only on iOS devices.
+                     v64.9 fixes v64.8: (1) removed backticks around "zoom" in the comment
+                     above — those were closing the outer template literal and breaking the
+                     entire app on load; (2) applied zoom to html only, not html + body, since
+                     Safari compounds nested zoom (0.90 × 0.90 = 0.81, a 19% shrink instead
+                     of the intended 10%). */
+                  html.ios-device {
                     zoom: 0.90 !important;
                   }
 
