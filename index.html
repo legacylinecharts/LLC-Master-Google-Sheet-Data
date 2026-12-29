@@ -6,7 +6,7 @@
          full desktop layout and scale it down. Mobile print on iOS still spills to 4 pages
          (known mobile-WebKit quirk) — coaches print from desktop. -->
     <meta name="viewport" content="width=760">
-    <title>LLC Master v65.4</title>
+    <title>LLC Master v65.5</title>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
@@ -6272,9 +6272,13 @@
                                                 same CSS as forward-line cards — no goalie-extended
                                                 width bleed — so every card on the chart is the
                                                 same size.  */}
-                    <div className="grid grid-cols-3 gap-1">
-                      {/* LEFT COLUMN (cols 1-2) */}
-                      <div className="col-span-2 flex flex-col gap-1">
+                    {/* v65.5: outer 13F grid tilted +9px like the other modes' D rows, so the left
+                        col (D pairs) expands by 9 and the right col (13th F + goalies) shrinks by 9.
+                        Combined with the right-col cards getting the goalie-card-extended +28px bleed,
+                        every player card lands at ~240px. */}
+                    <div className="grid gap-1" style={{ gridTemplateColumns: 'calc(66.666% + 9px) 1fr' }}>
+                      {/* LEFT COLUMN */}
+                      <div className="flex flex-col gap-1">
                         <h2 style={{ fontSize: '13px' }} className="font-bold text-center">DEFENSE PAIRS</h2>
                         <div className="grid grid-cols-2 gap-1">
                           <div className="text-xs font-bold text-center" style={{ fontSize: '11px', backgroundColor: '#222222', color: '#FFFFFF', padding: '2px 0', borderRadius: '4px' }}>LEFT DEFENSE</div>
@@ -6300,13 +6304,12 @@
                             </div>
                           </div>
                         </div>
-                        {/* D3 row — v65.3: D3 LD wrapper widened by 14px and Notes narrowed by the
-                            same, so D3 LD CARD (after picker) matches D1/D2 LD card width.
-                            D1/D2 LD lives inside a pair wrapper that shares one picker across
-                            two cards (picker eats 14px per card), while D3 LD sits in its own
-                            wrapper with the picker eating the full 28px — the +14/-14 cancels
-                            that difference. Notes keep their own grey styling (NO D color frame). */}
-                        <div className="grid gap-1" style={{ gridTemplateColumns: 'calc(50% + 14px) 1fr' }}>
+                        {/* D3 row — v65.5: D3 LD wrapper widened by 12px (down from v65.3's +14).
+                            With the outer-grid +9px tilt now giving the left col 513px, D3 LD
+                            needs its wrapper at 50% + 12px = 268px (card = 240 after picker),
+                            matching D1/D2 LD card width (also 240 inside the widened pair).
+                            Notes keep their own grey styling (NO D color frame). */}
+                        <div className="grid gap-1" style={{ gridTemplateColumns: 'calc(50% + 12px) 1fr' }}>
                           <div className={`rounded p-0 border-2 ${colorClasses[lines.d3.color]}`}>
                             <div className="flex items-center gap-0">
                               <ColorPicker value={lines.d3.color} onChange={(c) => handleLineColorChange('d3', c)} />
@@ -6345,9 +6348,10 @@
                       </div>
                       {/* RIGHT COLUMN (col 3) — independent row heights from the left col */}
                       <div className="flex flex-col gap-1">
-                        {/* 13th F card — same wrapper/color as Line 4, since it's the 13th forward.
-                            v65.3: ColorPicker on the RIGHT (outer edge of col 3). */}
-                        <div className={`rounded p-0 border-2 ${colorClasses[lines.line4.color]}`}>
+                        {/* 13th F card — v65.5: goalie-card-extended trick extends the wrapper by
+                            +28px to the right, so the LineSlot content = 100% of the right col
+                            (~240px, matching forward cards). ColorPicker stays on the RIGHT edge. */}
+                        <div className={`goalie-card-extended rounded p-0 border-2 ${colorClasses[lines.line4.color]}`} style={{ width: 'calc(100% + 28px)' }}>
                           <div className="flex items-center gap-0">
                             <div className="flex-1" style={{ minWidth: 0 }}>
                               <LineSlot line="line4" position="rw2" label="RW" showLabel={false} />
@@ -6357,8 +6361,8 @@
                         </div>
                         <h2 style={{ fontSize: '13px' }} className="font-bold text-center">GOALIES</h2>
                         <div className="text-xs font-bold text-center" style={{ fontSize: '11px', backgroundColor: '#222222', color: '#FFFFFF', padding: '2px 0', borderRadius: '4px' }}>STARTER</div>
-                        {/* Starter goalie — v65.3: ColorPicker on the RIGHT (outer edge of col 3). */}
-                        <div className={`rounded p-0 border-2 ${colorClasses[lines.goalies.starterColor]}`}>
+                        {/* Starter goalie — v65.5: goalie-card-extended trick, same as 13th F. */}
+                        <div className={`goalie-card-extended rounded p-0 border-2 ${colorClasses[lines.goalies.starterColor]}`} style={{ width: 'calc(100% + 28px)' }}>
                           <div className="flex items-center gap-0">
                             <div className="flex-1" style={{ minWidth: 0 }}>
                               <LineSlot line="goalies" position="starter" label="Starter" showLabel={false} />
@@ -6366,8 +6370,8 @@
                             <ColorPicker value={lines.goalies.starterColor} onChange={(c) => handleGoalieColorChange('starter', c)} />
                           </div>
                         </div>
-                        {/* Backup goalie — v65.3: ColorPicker on the RIGHT (outer edge of col 3). */}
-                        <div className={`rounded p-0 border-2 ${colorClasses[lines.goalies.backupColor]}`}>
+                        {/* Backup goalie — v65.5: goalie-card-extended trick, same as 13th F. */}
+                        <div className={`goalie-card-extended rounded p-0 border-2 ${colorClasses[lines.goalies.backupColor]}`} style={{ width: 'calc(100% + 28px)' }}>
                           <div className="flex items-center gap-0">
                             <div className="flex-1" style={{ minWidth: 0 }}>
                               <LineSlot line="goalies" position="backup" label="Backup" showLabel={false} />
@@ -6391,9 +6395,14 @@
                     <div className="text-xs font-bold text-center" style={{ fontSize: '11px', backgroundColor: '#222222', color: '#FFFFFF', padding: '2px 0', borderRadius: '4px' }}>STARTER</div>
                   </div>
 
-                  {/* D1 + Starter Goalie */}
-                  <div className="grid grid-cols-3 gap-1 mb-1">
-                    <div className={`col-span-2 rounded p-0 border-2 ${colorClasses[lines.d1.color]}`}>
+                  {/* D1 + Starter Goalie — v65.5: outer grid uses calc(66.666% + 9px) 1fr instead
+                      of grid-cols-3 col-span-2. The +9px widens the D pair wrapper so D LD/RD
+                      cards = (wrapper - P - G) / 2 = 240px, matching forward card width (which
+                      is (full - P - 2G) / 3 = 240). Goalie col shrinks by 9px, which with the
+                      goalie-card-extended +28px bleed gives goalie card content = 239px.
+                      Result: all player cards render at ~240px across every lineup format. */}
+                  <div className="grid gap-1 mb-1" style={{ gridTemplateColumns: 'calc(66.666% + 9px) 1fr' }}>
+                    <div className={`rounded p-0 border-2 ${colorClasses[lines.d1.color]}`}>
                       <div className="flex items-center gap-0">
                         <ColorPicker value={lines.d1.color} onChange={(c) => handleLineColorChange('d1', c)} />
                         <div className="flex-1 grid grid-cols-2 gap-1">
@@ -6412,9 +6421,9 @@
                     </div>
                   </div>
 
-                  {/* D2 + Backup Goalie */}
-                  <div className="grid grid-cols-3 gap-1 mb-1">
-                    <div className={`col-span-2 rounded p-0 border-2 ${colorClasses[lines.d2.color]}`}>
+                  {/* D2 + Backup Goalie — v65.5: same +9px tilt as D1 for uniform card widths. */}
+                  <div className="grid gap-1 mb-1" style={{ gridTemplateColumns: 'calc(66.666% + 9px) 1fr' }}>
+                    <div className={`rounded p-0 border-2 ${colorClasses[lines.d2.color]}`}>
                       <div className="flex items-center gap-0">
                         <ColorPicker value={lines.d2.color} onChange={(c) => handleLineColorChange('d2', c)} />
                         <div className="flex-1 grid grid-cols-2 gap-1">
@@ -6461,9 +6470,17 @@
                     </div>
                   ) : (
                   <div className="grid gap-1 mb-1" style={{
+                    // v65.5: three branches for the D3 outer grid, all tuned so player cards land
+                    // at ~240px (= forward card width).
+                    //   EJECT_D (3 cells: D3 LD solo + Notes + 3rd Goalie): col 1 = 33.333% + 16px
+                    //     makes the solo D3 LD card = 240 (match D1/D2 LD with +9px tilt below),
+                    //     col 2 holds Notes, col 3 holds 3rd Goalie extended.
+                    //   STANDARD / EJECT_F (2 cells: D3 pair + Notes OR 3rd Goalie): 66.666% + 9px
+                    //     matches the D1/D2 tilt — D pair cards = 240, right col ~239 for goalie
+                    //     (extended) or Notes 2-cell.
                     gridTemplateColumns: goalieMode === 'THREE_G_EJECT_D'
-                      ? 'calc(33.333% + 14px) calc(33.333% - 14px) 1fr'
-                      : 'repeat(3, minmax(0, 1fr))'
+                      ? 'calc(33.333% + 16px) 1fr calc(33.333% - 12px)'
+                      : 'calc(66.666% + 9px) 1fr'
                   }}>
                     {(() => {
                       const notesTwoCell = (
@@ -6545,7 +6562,9 @@
                         </div>
                       );
                       const d3PairFull = (
-                        <div className={`col-span-2 rounded p-0 border-2 ${colorClasses[lines.d3.color]}`}>
+                        // v65.5: no col-span-2 needed — outer grid is now a 2-col custom template
+                        // (calc(66.666% + 9px) 1fr) so the pair wrapper takes col 1 implicitly.
+                        <div className={`rounded p-0 border-2 ${colorClasses[lines.d3.color]}`}>
                           <div className="flex items-center gap-0">
                             <ColorPicker value={lines.d3.color} onChange={(c) => handleLineColorChange('d3', c)} />
                             <div className="flex-1 grid grid-cols-2 gap-1">
