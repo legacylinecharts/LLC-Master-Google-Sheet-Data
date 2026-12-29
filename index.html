@@ -8,31 +8,25 @@
          pinch-zoom into a card for detail; whole-page glance stays identical to desktop. -->
     <meta name="viewport" content="width=760">
     <script>
-      // v64.8: tag iOS devices with an 'ios-device' class on <html> so CSS can compress the
-      // print output ONLY during iOS print, without touching the on-screen view or any other
-      // device. iOS keeps the pretty v64.5 desktop-look phone view; the CSS @media print block
-      // further down scales iOS print output down ~8% so each report page fits on one physical
-      // sheet instead of spilling to a second. Android, desktop, and all other browsers are
-      // fully untouched.
+      // v64.10: the mobile print spill (4 pages instead of 2 on iPhone/iPad) turned out to be
+      // a known mobile-WebKit quirk — fixed height + overflow:hidden on the print-page divs
+      // triggered iOS/Chrome Android to reserve a safety blank page after each one. The real
+      // fix lives in the @media print CSS (html/body must flow freely so the page divs' fixed
+      // dimensions don't trigger the safety behavior). All the v64.7-v64.9 iOS-detection code
+      // was fixing the wrong thing and has been removed.
       //
       // Kept the beforeprint/afterprint handlers as a safety net for Android Chrome and any
-      // future programmatic window.print() path — harmless on iOS (iOS share-sheet print
-      // doesn't fire the events anyway).
+      // future programmatic window.print() path — harmless if never triggered.
       (function () {
         var vp = document.querySelector('meta[name="viewport"]');
         if (!vp) return;
-        var isiOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-                    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-        if (isiOS) {
-          document.documentElement.classList.add('ios-device');
-        }
         var layoutContent = vp.getAttribute('content');
         var printContent  = 'width=device-width, initial-scale=1.0';
         window.addEventListener('beforeprint', function () { vp.setAttribute('content', printContent);  });
         window.addEventListener('afterprint',  function () { vp.setAttribute('content', layoutContent); });
       })();
     </script>
-    <title>LLC Master v64.9</title>
+    <title>LLC Master v64.10</title>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
@@ -7045,37 +7039,34 @@
                     margin: 0.3125in;
                   }
 
-                  /* v64.6: iOS Safari print override. The width=760 viewport we use for the
-                     on-screen phone view causes iOS to scale print layout by ~7%, pushing each
-                     printable page just past its 11in bound and spilling to a second physical
-                     sheet (user reports 4 sheets instead of 2). Forcing html/body to the exact
-                     print content width during print neutralizes the viewport-based scaling.
-                     -webkit-text-size-adjust:100% also prevents iOS from auto-boosting text
-                     sizes when the layout viewport differs from the device width. Desktop print
-                     is unaffected — these are already the effective dimensions there. */
+                  /* v64.10: mobile print spill fix (iPhone/iPad, Chrome Android).
+                     Mobile-WebKit print engines reserve a blank "safety" page after any
+                     fixed-height + overflow:hidden container, even when content doesn't
+                     actually overflow. The .print-page-1/.print-page-2 divs have both
+                     (max-height: 10.375in + overflow: hidden) — on desktop that's fine, on
+                     mobile it caused each report page to become two physical sheets (4 total
+                     instead of 2). The fix: tell the print engine that html and body flow
+                     naturally (auto height, visible overflow). That makes the fixed-size
+                     page divs safe — the browser stops reserving safety pages around them.
+                     Source: dev.to/wattorex phantom-blank-page writeup, validated with
+                     Playwright across three content scenarios. Width constraint kept so the
+                     content centers correctly in the print viewport; height treatment is
+                     what actually breaks the safety-page trigger. The print-color-adjust
+                     rules ensure team-color backgrounds print accurately on mobile too. */
                   html, body {
+                    height: auto !important;
+                    min-height: 0 !important;
+                    max-height: none !important;
+                    overflow: visible !important;
                     width: 7.875in !important;
                     max-width: 7.875in !important;
                     margin: 0 auto !important;
                     padding: 0 !important;
                     -webkit-text-size-adjust: 100% !important;
                   }
-
-                  /* v64.9: iOS-only print compression. Even with the width override above, iOS
-                     Safari's print pipeline still scales the layout up ~7% from the width=760
-                     viewport, so each report page spills onto a second physical sheet. The CSS
-                     zoom property (WebKit-supported) actually re-lays out the page at a smaller
-                     scale, which recomputes page breaks — so content that was spilling now fits.
-                     0.90 = ~10% shrink, chosen to absorb the iOS up-scale with a bit of slack.
-                     Everyone else (Android, desktop) sees NO change — this rule only matches
-                     when html.ios-device is present, which is set only on iOS devices.
-                     v64.9 fixes v64.8: (1) removed backticks around "zoom" in the comment
-                     above — those were closing the outer template literal and breaking the
-                     entire app on load; (2) applied zoom to html only, not html + body, since
-                     Safari compounds nested zoom (0.90 × 0.90 = 0.81, a 19% shrink instead
-                     of the intended 10%). */
-                  html.ios-device {
-                    zoom: 0.90 !important;
+                  * {
+                    -webkit-print-color-adjust: exact !important;
+                    print-color-adjust: exact !important;
                   }
 
                   * {
