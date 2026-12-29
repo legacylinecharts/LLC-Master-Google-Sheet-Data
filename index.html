@@ -2,8 +2,29 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LLC Master v64.4</title>
+    <!-- v64.5: viewport locked to the page's design width (7.875in content area ≈ 760px) so phones
+         render the full desktop layout and scale it down to the physical screen, instead of
+         squeezing the 3-column grid into 390px (which triggered the name auto-shrink). Coaches
+         pinch-zoom into a card for detail; whole-page glance stays identical to desktop. -->
+    <meta name="viewport" content="width=760">
+    <script>
+      // v64.5: on-screen, the viewport above forces the mobile browser to render at 760px wide
+      // so the phone sees the same layout as desktop. But iOS Safari also uses the layout
+      // viewport to compose printed pages — and 760px is larger than the 7.875in print content
+      // width, so each printable page scales up and spills onto a second physical sheet.
+      // Fix: swap the viewport back to device-width just before printing, restore afterward.
+      // Desktop browsers ignore the viewport meta tag for print entirely, so this is a pure
+      // mobile-only fix — computer print behavior is untouched.
+      (function () {
+        var vp = document.querySelector('meta[name="viewport"]');
+        if (!vp) return;
+        var layoutContent = vp.getAttribute('content');
+        var printContent  = 'width=device-width, initial-scale=1.0';
+        window.addEventListener('beforeprint', function () { vp.setAttribute('content', printContent);  });
+        window.addEventListener('afterprint',  function () { vp.setAttribute('content', layoutContent); });
+      })();
+    </script>
+    <title>LLC Master v64.6</title>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
@@ -4251,13 +4272,13 @@
                   )}
                 </div>
                 
-                <div style={{ 
+                <div style={{
                   width: '67.5%',
                   paddingLeft: '4px',
                   paddingRight: '4px',
                   display: 'flex',
                   flexDirection: 'column',
-                  justifyContent: 'flex-start',
+                  justifyContent: 'flex-end',   /* v64.5: bottom-justify the name + info + stats stack */
                   gap: '0px'
                 }}>
                   <div 
@@ -7015,7 +7036,23 @@
                     size: 8.5in 11in;
                     margin: 0.3125in;
                   }
-                  
+
+                  /* v64.6: iOS Safari print override. The width=760 viewport we use for the
+                     on-screen phone view causes iOS to scale print layout by ~7%, pushing each
+                     printable page just past its 11in bound and spilling to a second physical
+                     sheet (user reports 4 sheets instead of 2). Forcing html/body to the exact
+                     print content width during print neutralizes the viewport-based scaling.
+                     -webkit-text-size-adjust:100% also prevents iOS from auto-boosting text
+                     sizes when the layout viewport differs from the device width. Desktop print
+                     is unaffected — these are already the effective dimensions there. */
+                  html, body {
+                    width: 7.875in !important;
+                    max-width: 7.875in !important;
+                    margin: 0 auto !important;
+                    padding: 0 !important;
+                    -webkit-text-size-adjust: 100% !important;
+                  }
+
                   * {
                     box-sizing: border-box !important;
                   }
